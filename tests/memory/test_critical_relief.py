@@ -40,6 +40,7 @@ class _NoWaitGateway(_FakeGateway):
 class _Idle:
     """An idle unleased pool session. ``rss_mb``: its counted RSS (None: never sampled).
     ``frees_mb``: what its close really frees (the prover's exit; the reading drops at once)."""
+
     prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
 
     def __init__(self, rss_mb: Optional[float], frees_mb: float, reading: Dict[str, float]) -> None:
@@ -60,6 +61,7 @@ class _Idle:
 
 def _manager(reading: Dict[str, Any], pool_size: int = 24) -> Any:
     from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
+
     sm = SessionManager()
     sm.memory = _monitor()
 
@@ -111,8 +113,15 @@ def test_l2b_critical_sweep_relief_closes_unsized_idle_sessions():
     a, b = _Idle(None, 900, reading), _Idle(None, 900, reading)
     _add(sm, a, b)
     memory_plan.relieve_unless_running(sm, "scratch", "sweep")
-    print("L2b closed:", a.closed, b.closed, "reading now", reading["mb"],
-          "state", sm.memory.state_for(sm.memory.read()))
+    print(
+        "L2b closed:",
+        a.closed,
+        b.closed,
+        "reading now",
+        reading["mb"],
+        "state",
+        sm.memory.state_for(sm.memory.read()),
+    )
     assert a.closed or b.closed, "the relief closed no unsized idle session at critical"
     assert sm.memory.state_for(sm.memory.read()) != "critical"
 
@@ -128,8 +137,11 @@ def test_the_relief_keeps_the_host_floor_rule():
     floor = int(sm.memory.min_available_bytes)
 
     def read() -> Any:
-        snap = mm.MemorySnapshot(used_bytes=int(reading["mb"] * MB), limit_bytes=LIMIT_MB * MB,
-                                 host_available_bytes=floor - 400 * MB)
+        snap = mm.MemorySnapshot(
+            used_bytes=int(reading["mb"] * MB),
+            limit_bytes=LIMIT_MB * MB,
+            host_available_bytes=floor - 400 * MB,
+        )
         sm.memory.last_snapshot = snap
         return snap
 

@@ -27,8 +27,10 @@ def _fire(fn_a: Callable[[], Any], fn_b: Callable[[], Any], delay_s: float) -> L
         time.sleep(wait)
         out[i] = fn()
 
-    threads = [threading.Thread(target=run, args=(0, fn_a, 0.0)),
-               threading.Thread(target=run, args=(1, fn_b, delay_s))]
+    threads = [
+        threading.Thread(target=run, args=(0, fn_a, 0.0)),
+        threading.Thread(target=run, args=(1, fn_b, delay_s)),
+    ]
     for t in threads:
         t.start()
     for t in threads:
@@ -48,7 +50,8 @@ def _open(api: Api, label: str) -> LiveSession:
 
 
 def test_srv26_two_requests_on_one_session_run_one_after_the_other(
-        second_server: Callable[..., Api]) -> None:
+    second_server: Callable[..., Api],
+) -> None:
     # No sweep during the run: its dead-pid check can discard a session in the middle of a
     # reset (REPL-22's Python half, at the fork merge), which is not what this test is about.
     srv = second_server(ISABELLE_CLEANUP_INTERVAL="3600")
@@ -58,22 +61,29 @@ def test_srv26_two_requests_on_one_session_run_one_after_the_other(
         for n, d in enumerate(DELAYS_MS, start=1):
             doc = f"theory Race_{n} imports Main begin\n{BODY}"
             cmd = f'lemma cmd_{n}: "True" by simp'
-            load, step = _fire(lambda: s.document(doc, timeout=120, report=False),
-                               lambda: s.post("commands", {"command": cmd, "timeout": 60}),
-                               d / 1000)
+            load, step = _fire(
+                lambda: s.document(doc, timeout=120, report=False),
+                lambda: s.post("commands", {"command": cmd, "timeout": 60}),
+                d / 1000,
+            )
             text = s.get("source").json().get("source") or ""
             pos, last = text.find(f"cmd_{n}"), text.rfind("body_11")
-            ok = (load.json().get("success") is True and step.json().get("success") is True
-                  and (pos == -1 or pos > last >= 0))
+            ok = (
+                load.json().get("success") is True
+                and step.json().get("success") is True
+                and (pos == -1 or pos > last >= 0)
+            )
             if not ok:
                 bad.append(("i", d, step.json().get("error"), pos, last))
     with _open(srv, "live-srv26-ii") as s:
         for n, d in enumerate(DELAYS_MS, start=1):
             s.document(f"theory Pair_{n} imports Main begin\n", timeout=60, report=False)
             a = f'lemma a_{n}: "(x::nat) + 0 = x"'
-            ra, rb = _fire(lambda: s.post("commands", {"command": a, "timeout": 60}),
-                           lambda: s.post("commands", {"command": "by simp", "timeout": 60}),
-                           d / 1000)
+            ra, rb = _fire(
+                lambda: s.post("commands", {"command": a, "timeout": 60}),
+                lambda: s.post("commands", {"command": "by simp", "timeout": 60}),
+                d / 1000,
+            )
             ja, jb = ra.json(), rb.json()
             if ja.get("success") and jb.get("success") and not ja.get("subgoals"):
                 bad.append(("ii", d, ja, jb))

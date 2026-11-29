@@ -17,19 +17,26 @@ from server.app.smallstep import session_ops
 from tests.fill import test_fill_isolation as tir
 
 
-_cmd, _FSess, _FMgr, _start, CONJ, ATOM = tir._cmd, tir._FSess, tir._FMgr, tir._start, tir.CONJ, tir.ATOM  # pylint: disable=protected-access
+_cmd, _FSess, _FMgr, _start, CONJ, ATOM = (
+    tir._cmd,
+    tir._FSess,
+    tir._FMgr,
+    tir._start,
+    tir.CONJ,
+    tir.ATOM,
+)  # pylint: disable=protected-access
 
 
 FakeClock = tir.FakeClock  # the deadline tests run on it (round 2 fixes E3)
 
 
-TWO = tir.TWO            # 'lemma a: "C & D"\n  sorry\nlemma b: "B"\n  sorry\n'
+TWO = tir.TWO  # 'lemma a: "C & D"\n  sorry\nlemma b: "B"\n  sorry\n'
 
 
 TWO_CMDS = tir.TWO_CMDS
 
 
-RELOAD = tir.RELOAD      # the split pass's report: leaves hosted at 2 and 4, lemma b proved
+RELOAD = tir.RELOAD  # the split pass's report: leaves hosted at 2 and 4, lemma b proved
 
 
 ONE = 'lemma a: "C & D"\n  sorry\n'
@@ -38,9 +45,18 @@ ONE = 'lemma a: "C & D"\n  sorry\n'
 ONE_CMDS = [_cmd(0, "lemma", 1), _cmd(1, "sorry", 2, 3)]
 
 
-RELOAD_ONE = {"success": True, "commands": [
-    _cmd(0, "lemma", 1), _cmd(1, "apply", 2), _cmd(2, "subgoal", 3), _cmd(3, "sorry", 3, 11),
-    _cmd(4, "subgoal", 4), _cmd(5, "sorry", 4, 11), _cmd(6, "done", 5)]}
+RELOAD_ONE = {
+    "success": True,
+    "commands": [
+        _cmd(0, "lemma", 1),
+        _cmd(1, "apply", 2),
+        _cmd(2, "subgoal", 3),
+        _cmd(3, "sorry", 3, 11),
+        _cmd(4, "subgoal", 4),
+        _cmd(5, "sorry", 4, 11),
+        _cmd(6, "done", 5),
+    ],
+}
 
 
 CONJ3 = {"ok": True, "subgoals": 1, "goal": "C & D & E", "shape": "conj", "split": 3, "try0": ""}
@@ -49,10 +65,20 @@ CONJ3 = {"ok": True, "subgoals": 1, "goal": "C & D & E", "shape": "conj", "split
 ONE3 = 'lemma a: "C & D & E"\n  sorry\n'
 
 
-RELOAD3 = {"success": True, "commands": [
-    _cmd(0, "lemma", 1), _cmd(1, "apply", 2), _cmd(2, "subgoal", 3), _cmd(3, "sorry", 3, 11),
-    _cmd(4, "subgoal", 4), _cmd(5, "sorry", 4, 11), _cmd(6, "subgoal", 5), _cmd(7, "sorry", 5, 11),
-    _cmd(8, "done", 6)]}
+RELOAD3 = {
+    "success": True,
+    "commands": [
+        _cmd(0, "lemma", 1),
+        _cmd(1, "apply", 2),
+        _cmd(2, "subgoal", 3),
+        _cmd(3, "sorry", 3, 11),
+        _cmd(4, "subgoal", 4),
+        _cmd(5, "sorry", 4, 11),
+        _cmd(6, "subgoal", 5),
+        _cmd(7, "sorry", 5, 11),
+        _cmd(8, "done", 6),
+    ],
+}
 
 
 NONE = {"found": True, "subgoals": 1, "results": ["No proof found"]}
@@ -79,14 +105,17 @@ async def _waits_for_the_lock(sess: Any) -> None:
 
 
 def _leaves(row: Dict[str, Any]) -> List[Any]:
-    return [(lf["leaf"], lf["outcome"], lf["method"], lf["reason"]) for lf in row.get("leaves") or []]
+    return [
+        (lf["leaf"], lf["outcome"], lf["method"], lf["reason"]) for lf in row.get("leaves") or []
+    ]
 
 
 # --- C1 (FILL-3): no parallel helper is acquired or loaded after max_total_s -------------------
 
 
-def _helpers_world(clock: Any, starts: List[float], load_budgets: List[float],
-                   released: List[Any]) -> Any:
+def _helpers_world(
+    clock: Any, starts: List[float], load_budgets: List[float], released: List[Any]
+) -> Any:
     """parallel=4: each helper session takes 0.3 s of the fake clock to acquire."""
 
     class _Sib(_FSess):
@@ -125,12 +154,20 @@ def test_c1_no_helper_is_acquired_after_max_total_s() -> None:
     deadline = job.created_at + job.max_total_s
     late = [round(t - deadline, 2) for t in starts if t > deadline]
     wall = job.finished_at - job.created_at
-    print("\nC1 helper acquires after the deadline:", late, "| wall", round(wall, 2),
-          "| helper load budgets:", [round(b, 2) for b in load_budgets])
+    print(
+        "\nC1 helper acquires after the deadline:",
+        late,
+        "| wall",
+        round(wall, 2),
+        "| helper load budgets:",
+        [round(b, 2) for b in load_budgets],
+    )
     assert not late  # no acquire starts after the deadline
     assert len(starts) == 2  # at 0.0 s and 0.3 s; the next one (0.6 s) never started
     assert wall < job.max_total_s + 0.3  # at most the acquire in flight runs past it
-    assert load_budgets and all(b <= job.max_total_s for b in load_budgets)  # bounded by what is left
+    assert load_budgets and all(
+        b <= job.max_total_s for b in load_budgets
+    )  # bounded by what is left
 
 
 def test_c1c_a_helper_acquired_with_no_time_left_goes_back_unloaded() -> None:
@@ -188,23 +225,40 @@ def test_c2_an_isar_retry_skipped_by_the_deadline_says_so() -> None:
 
     def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
         clock.advance(0.4)
-        return {"found": True, "subgoals": 1,
-                "results": ["e: found a proof, but it could not be reconstructed"]}
+        return {
+            "found": True,
+            "subgoals": 1,
+            "results": ["e: found a proof, but it could not be reconstructed"],
+        }
 
     async def go() -> Any:
         mgr, sess = _FMgr(), _FSess(probes={0: ATOM}, hammer=hammer)
-        job = clock.sync(_start(mgr, sess, 'lemma a: "A" sorry\n',
-                                [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
-                                max_total_s=0.3, try0_s=1, isar=True))
+        job = clock.sync(
+            _start(
+                mgr,
+                sess,
+                'lemma a: "A" sorry\n',
+                [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
+                max_total_s=0.3,
+                try0_s=1,
+                isar=True,
+            )
+        )
         await _until_over(job)
         return job, sess
 
     with clock:
         job, sess = asyncio.run(go())
     row = job.to_dict()["results"][0]
-    print("\nC2 isar: calls", [c[1:] for c in sess.calls], "row:", row["outcome"], repr(row["reason"]))
+    print(
+        "\nC2 isar: calls", [c[1:] for c in sess.calls], "row:", row["outcome"], repr(row["reason"])
+    )
     assert len(sess.calls) == 1  # the isar retry never ran
-    assert row["outcome"] == "none" and "max_total_s" in str(row["reason"]) and "isar" in str(row["reason"])
+    assert (
+        row["outcome"] == "none"
+        and "max_total_s" in str(row["reason"])
+        and "isar" in str(row["reason"])
+    )
 
 
 # --- C3 (FILL-4): the probe and the reload check the deadline once they hold the lock ---------
@@ -219,6 +273,7 @@ def test_c3_a_probe_that_waited_for_the_lock_past_the_deadline_does_not_run() ->
 
     class _Sess(_FSess):
         fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
+
         def fill_probe_at_command(self, *a: Any) -> Any:
             probe_starts.append(time.time())
             return super().fill_probe_at_command(*a)
@@ -227,8 +282,16 @@ def test_c3_a_probe_that_waited_for_the_lock_past_the_deadline_does_not_run() ->
         mgr, sess = _FMgr(), _Sess()
         lock = session_ops.op_lock(sess)
         await lock.acquire()  # e.g. an interactive /sledgehammer of the same lease
-        job = clock.sync(_start(mgr, sess, 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
-                                max_total_s=0.3, try0_s=1))
+        job = clock.sync(
+            _start(
+                mgr,
+                sess,
+                'lemma a: "A" sorry\n',
+                [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
+                max_total_s=0.3,
+                try0_s=1,
+            )
+        )
         await _waits_for_the_lock(sess)  # the probe's first check passed
         clock.advance(0.5)
         lock.release()
@@ -238,8 +301,15 @@ def test_c3_a_probe_that_waited_for_the_lock_past_the_deadline_does_not_run() ->
     with clock:
         job, sess = asyncio.run(go())
     row = job.results[0]
-    print("\nC3 probe starts:", probe_starts, "| hammer steps:", len(sess.calls), "| row:",
-          row.outcome, row.reason)
+    print(
+        "\nC3 probe starts:",
+        probe_starts,
+        "| hammer steps:",
+        len(sess.calls),
+        "| row:",
+        row.outcome,
+        row.reason,
+    )
     assert not probe_starts and not sess.calls
     assert row.outcome == "skipped" and "max_total_s" in str(row.reason)
 
@@ -251,6 +321,7 @@ def test_c3_a_reload_that_waited_for_the_lock_past_the_deadline_does_not_run() -
     one that refuses it (not the check before the wait). The refused reload loaded nothing, so
     ``pass`` reads 1 again (``split_started`` undone; round 2 fixes E2, the reviewer's mutant P2)."""
     import threading  # pylint: disable=import-outside-toplevel
+
     clock = FakeClock()
     queued = threading.Event()
 
@@ -286,9 +357,19 @@ def test_c3_a_reload_that_waited_for_the_lock_past_the_deadline_does_not_run() -
     with clock:
         job, sess, seen = asyncio.run(go())
     row = job.results[0]
-    print("\nC3 reloads:", len(sess.loads), "| row:", row.outcome, row.stage, repr(row.reason),
-          "| reload waiting at", seen)
-    assert seen[0] is True and abs(seen[1] - 0.25) < 1e-6  # it waited for the lock before the deadline
+    print(
+        "\nC3 reloads:",
+        len(sess.loads),
+        "| row:",
+        row.outcome,
+        row.stage,
+        repr(row.reason),
+        "| reload waiting at",
+        seen,
+    )
+    assert (
+        seen[0] is True and abs(seen[1] - 0.25) < 1e-6
+    )  # it waited for the lock before the deadline
     assert not sess.loads  # the reload never ran
     assert row.stage == "sledgehammer" and "max_total_s" in str(row.reason)  # the hammer's verdict
     assert job.to_dict()["pass"] == 1 and job.split_started is False  # nothing was loaded
@@ -299,10 +380,14 @@ def test_c3_a_reload_that_waited_for_the_lock_past_the_deadline_does_not_run() -
 
 def test_c4_a_late_leaf_proof_after_a_cancel_is_on_the_split_row_and_in_patched_text() -> None:
     """Leaf 1 fails, leaf 2's step is in flight when the job is cancelled and proves it."""
+
     def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
         if not s.pass2:
-            return NONE if i == 0 else {"found": True, "subgoals": 1,
-                                        "results": ["Try this: by simp (1 ms)"]}
+            return (
+                NONE
+                if i == 0
+                else {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
+            )
         if i == 4:
             time.sleep(0.5)
             return {"found": True, "subgoals": 1, "results": ["Try this: by auto (1 ms)"]}
@@ -320,16 +405,26 @@ def test_c4_a_late_leaf_proof_after_a_cancel_is_on_the_split_row_and_in_patched_
 
     body = asyncio.run(go())
     row = body["results"][0]
-    print("\nC4 split row:", row["outcome"], row["split"], repr(row["reason"]), "| leaves:", _leaves(row))
+    print(
+        "\nC4 split row:",
+        row["outcome"],
+        row["split"],
+        repr(row["reason"]),
+        "| leaves:",
+        _leaves(row),
+    )
     print("C4 patched_text:", repr(body["patched_text"]))
     assert body["status"] == "cancelled"
     assert _leaves(row)[1][1:3] == ("proved", "by auto")  # the late proof is on the leaf
-    assert row["split"] == {"k": 2, "proved": 1}           # ... on the split row
-    assert "subgoal by auto" in body["patched_text"]       # ... and in patched_text
+    assert row["split"] == {"k": 2, "proved": 1}  # ... on the split row
+    assert "subgoal by auto" in body["patched_text"]  # ... and in patched_text
 
 
-def test_c4_a_cancelled_split_whose_leaves_failed_is_reverted_and_every_untried_leaf_says_why() -> None:
+def test_c4_a_cancelled_split_whose_leaves_failed_is_reverted_and_every_untried_leaf_says_why() -> (
+    None
+):
     """Three leaves: leaf 1 fails, leaf 2 fails late (in flight at the cancel), leaf 3 untried."""
+
     def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
         if s.pass2 and i == 4:
             time.sleep(0.4)
@@ -346,7 +441,14 @@ def test_c4_a_cancelled_split_whose_leaves_failed_is_reverted_and_every_untried_
 
     body = asyncio.run(go())
     row = body["results"][0]
-    print("\nC4b split row:", row["outcome"], row["split"], repr(row["reason"]), "| leaves:", _leaves(row))
+    print(
+        "\nC4b split row:",
+        row["outcome"],
+        row["split"],
+        repr(row["reason"]),
+        "| leaves:",
+        _leaves(row),
+    )
     print("C4b patched_text:", repr(body["patched_text"]))
     assert row["outcome"] != "split" and "subgoal" not in body["patched_text"]  # reverted
     assert all(lf[3] for lf in _leaves(row) if lf[1] == "skipped")  # each untried leaf says why
@@ -355,6 +457,7 @@ def test_c4_a_cancelled_split_whose_leaves_failed_is_reverted_and_every_untried_
 
 def test_c4_a_cancel_before_the_reload_leaves_no_unchecked_skeleton() -> None:
     """Target a is marked split; the cancel comes while target b runs: no reload ever ran."""
+
     def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
         if i == 2:
             time.sleep(0.4)
@@ -380,6 +483,7 @@ def test_c4_a_cancel_before_the_reload_leaves_no_unchecked_skeleton() -> None:
 
 def test_c4_an_error_before_the_split_pass_closes_the_split_rows() -> None:
     """Target a is marked split; target b's step loses the session: the job ends `error`."""
+
     def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
         if i == 2:
             raise RuntimeError("the gateway went away")
@@ -394,7 +498,9 @@ def test_c4_an_error_before_the_split_pass_closes_the_split_rows() -> None:
 
     body = asyncio.run(go())
     row = body["results"][0]
-    print("\nC4d status:", body["status"], "| row:", row["outcome"], row["stage"], repr(row["reason"]))
+    print(
+        "\nC4d status:", body["status"], "| row:", row["outcome"], row["stage"], repr(row["reason"])
+    )
     assert body["status"] == "error"
     assert row["outcome"] != "split" and "apply (intro" not in body["patched_text"]
 
@@ -406,6 +512,7 @@ def test_pass_reads_two_while_the_split_pass_reloads() -> None:
     """The LSP MCP refuses file reads while the document is the split pass's (MCP-4); the
     document changes at the reload, so the status must say so from then on."""
     import threading  # pylint: disable=import-outside-toplevel
+
     gate, seen = threading.Event(), []
 
     class _Sess(_FSess):
@@ -415,8 +522,7 @@ def test_pass_reads_two_while_the_split_pass_reloads() -> None:
 
     async def go() -> Any:
         mgr = _FMgr()
-        sess = _Sess(probes={0: CONJ}, reload_report=RELOAD_ONE,
-                     hammer=lambda s, i, g, isar: NONE)
+        sess = _Sess(probes={0: CONJ}, reload_report=RELOAD_ONE, hammer=lambda s, i, g, isar: NONE)
         job = _start(mgr, sess, ONE, ONE_CMDS, try0_s=1, split=True)
         seen.append(job.to_dict()["pass"])
         for _ in range(200):  # until the reload holds the session
@@ -459,8 +565,15 @@ def test_c5_the_step_check_stops_a_later_subgoal_without_slots() -> None:
 
     async def go() -> Any:
         mgr, sess = _NoSlots(), _FSess(hammer=hammer)
-        job = clock.sync(_start(mgr, sess, 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
-                                max_total_s=0.3))
+        job = clock.sync(
+            _start(
+                mgr,
+                sess,
+                'lemma a: "A" sorry\n',
+                [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
+                max_total_s=0.3,
+            )
+        )
         await _until_over(job)
         return job, sess
 
@@ -480,8 +593,15 @@ def test_c5_the_check_after_the_slot_grant_stops_a_step_that_waited_for_the_lock
         mgr, sess = _FMgr(), _FSess()
         lock = session_ops.op_lock(sess)
         await lock.acquire()  # another operation of the lease
-        job = clock.sync(_start(mgr, sess, 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
-                                max_total_s=0.3))  # try0_s 0, nitpick_s 0, no split: no probe
+        job = clock.sync(
+            _start(
+                mgr,
+                sess,
+                'lemma a: "A" sorry\n',
+                [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
+                max_total_s=0.3,
+            )
+        )  # try0_s 0, nitpick_s 0, no split: no probe
         await _waits_for_the_lock(sess)  # the step's first check passed
         clock.advance(0.5)
         lock.release()
@@ -504,11 +624,14 @@ def test_c5_the_probe_check_answers_at_once_past_the_deadline() -> None:
         sess = _FSess()
         lock = session_ops.op_lock(sess)
         await lock.acquire()  # held for the whole test
-        job = types.SimpleNamespace(try0_s=1, nitpick_s=0, split=False, created_at=time.time() - 5,
-                                    max_total_s=1.0)
+        job = types.SimpleNamespace(
+            try0_s=1, nitpick_s=0, split=False, created_at=time.time() - 5, max_total_s=1.0
+        )
         row = types.SimpleNamespace(target=types.SimpleNamespace(index=0, host_index=0))
         try:
-            return await asyncio.wait_for(fill_stages.probe_target(_FMgr().fill, job, row, sess), 0.5)
+            return await asyncio.wait_for(
+                fill_stages.probe_target(_FMgr().fill, job, row, sess), 0.5
+            )
         finally:
             lock.release()
 
@@ -535,7 +658,18 @@ def test_c5_a_split_no_leaf_of_which_was_tried_returns_to_the_hammers_verdict() 
     with clock:
         body, sess = asyncio.run(go())
     row = body["results"][0]
-    print("\nC5 unsplit: reloads", len(sess.loads), "| row:", row["outcome"], row["stage"], repr(row["reason"]))
+    print(
+        "\nC5 unsplit: reloads",
+        len(sess.loads),
+        "| row:",
+        row["outcome"],
+        row["stage"],
+        repr(row["reason"]),
+    )
     assert len(sess.loads) == 1 and not [c for c in sess.calls if c[3]]  # no leaf step ran
-    assert row["stage"] == "sledgehammer" and row["outcome"] == "none" and "max_total_s" in row["reason"]
+    assert (
+        row["stage"] == "sledgehammer"
+        and row["outcome"] == "none"
+        and "max_total_s" in row["reason"]
+    )
     assert "apply (intro" not in body["patched_text"]

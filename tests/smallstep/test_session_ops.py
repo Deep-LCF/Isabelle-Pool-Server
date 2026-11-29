@@ -61,6 +61,7 @@ def _op(log: List[Tuple[str, str, float]], name: str, secs: float, s: Any = None
         time.sleep(secs)
         log.append((name, "end", time.monotonic()))
         return name
+
     return fn
 
 
@@ -70,7 +71,8 @@ def test_two_operations_on_one_session_run_one_after_the_other():
     async def go():
         return await asyncio.gather(
             session_ops.run_op(s, _op(log, "a", 0.2), wait_s=5),
-            session_ops.run_op(s, _op(log, "b", 0.0), wait_s=5))
+            session_ops.run_op(s, _op(log, "b", 0.0), wait_s=5),
+        )
 
     assert asyncio.run(go()) == ["a", "b"]
     events = [(n, e) for n, e, _ in log]
@@ -81,8 +83,10 @@ def test_two_sessions_do_not_wait_for_each_other():
     s1, s2, log = _Counted(), _Counted(), []
 
     async def go():
-        await asyncio.gather(session_ops.run_op(s1, _op(log, "a", 0.3), wait_s=5),
-                             session_ops.run_op(s2, _op(log, "b", 0.0), wait_s=5))
+        await asyncio.gather(
+            session_ops.run_op(s1, _op(log, "a", 0.3), wait_s=5),
+            session_ops.run_op(s2, _op(log, "b", 0.0), wait_s=5),
+        )
 
     asyncio.run(go())
     order = [n for n, e, _ in log if e == "end"]
@@ -141,17 +145,20 @@ def test_a_failing_operation_releases_the_lock():
 
 
 def test_a_route_answers_409_session_busy_while_another_operation_holds_the_session(
-        api, monkeypatch):  # noqa: F811
+    api, monkeypatch
+):  # noqa: F811
     sess = _session()
     ran: List[str] = []
     sess.execute_command = lambda *a, **k: ran.append("ran")  # type: ignore[method-assign]
     from server.app.api.v1.routes import execution  # pylint: disable=import-outside-toplevel
+
     monkeypatch.setattr(execution, "op_wait_s", lambda *a, **k: 0.05)
     lock = session_ops.op_lock(sess)
     lock._locked = True  # held by "another operation"; no loop is involved in holding it
     try:
-        r = api(_Manager(sess)).post(f"/api/v1/sessions/{SID}/commands",
-                                     json={"command": "by simp"}, headers=LEASE)
+        r = api(_Manager(sess)).post(
+            f"/api/v1/sessions/{SID}/commands", json={"command": "by simp"}, headers=LEASE
+        )
     finally:
         lock._locked = False
     assert r.status_code == 409, r.text
@@ -164,8 +171,11 @@ def _calls_with_session(tree: ast.AST) -> List[Tuple[int, str]]:
     ``session`` (a session method or the session itself)."""
     out = []
     for node in ast.walk(tree):
-        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                and node.func.attr in ("to_thread", "run_in_executor")):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in ("to_thread", "run_in_executor")
+        ):
             names = {n.id for a in node.args for n in ast.walk(a) if isinstance(n, ast.Name)}
             if "session" in names:
                 first = node.args[0]
@@ -174,11 +184,13 @@ def _calls_with_session(tree: ast.AST) -> List[Tuple[int, str]]:
     return out
 
 
-ALLOWED = {("execution.py", "discard_state_unknown"),  # a close path, not an operation
-           ("sessions.py", "discard_state_unknown"),  # release of a poisoned session (IR-29)
-           # Poly/ML's out-of-store lines: a list read in the JVM off the worker, bounded as the
-           # phase read; no prover operation, and it must work after the prover died (F2)
-           ("execution.py", "prover_records.read_store")}
+ALLOWED = {
+    ("execution.py", "discard_state_unknown"),  # a close path, not an operation
+    ("sessions.py", "discard_state_unknown"),  # release of a poisoned session (IR-29)
+    # Poly/ML's out-of-store lines: a list read in the JVM off the worker, bounded as the
+    # phase read; no prover operation, and it must work after the prover died (F2)
+    ("execution.py", "prover_records.read_store"),
+}
 
 
 # The fill job discards a poisoned session itself (SRV-28): a close path too.
@@ -199,8 +211,11 @@ def test_the_fill_job_reaches_the_session_only_through_the_lock():
     bad = []
     for name in ("fill_sorries.py", "fill_stages.py"):
         tree = ast.parse((fill / name).read_text(encoding="utf-8"))
-        bad += [f"{name}:{line} {label}" for line, label in _calls_with_session(tree)
-                if label not in FILL_CLOSE_PATHS]
+        bad += [
+            f"{name}:{line} {label}"
+            for line, label in _calls_with_session(tree)
+            if label not in FILL_CLOSE_PATHS
+        ]
     assert not bad, "use session_ops.start_op / run_op: " + ", ".join(bad)
 
 
@@ -213,6 +228,7 @@ def test_the_fill_job_reaches_the_session_only_through_the_lock():
 # - IR-31 (c): the 409 text names a fill job running on the session (U11's plan).
 # - Nit: SRV-34's sampler re-reads the pid at check time (a reset inside the /proc scan).
 # - Nit: a fill step whose slot was taken but whose operation never started releases the slot.
+
 
 def test_ir31_a_session_is_in_use_while_its_operation_waits_for_a_slot() -> None:
     s, log, seen = _Counted(), [], []
@@ -258,7 +274,9 @@ def test_ir31_the_busy_answer_names_a_running_fill_job() -> None:
     asyncio.run(go())
 
 
-def test_srv34_nit_a_pid_that_changed_during_the_scan_is_not_judged(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_srv34_nit_a_pid_that_changed_during_the_scan_is_not_judged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     class _S:
         prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
         in_use = False
@@ -286,7 +304,9 @@ def test_srv34_nit_a_pid_that_changed_during_the_scan_is_not_judged(monkeypatch:
     assert discarded == []
 
 
-def test_nit_a_slot_taken_for_a_step_that_never_started_is_released(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_nit_a_slot_taken_for_a_step_that_never_started_is_released(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from server.app.fill import fill_sorries  # pylint: disable=import-outside-toplevel
     from tests.fill.test_fill_job import _cmd, _JobMgr, _Session  # pylint: disable=import-outside-toplevel
 
@@ -298,9 +318,14 @@ def test_nit_a_slot_taken_for_a_step_that_never_started_is_released(monkeypatch:
     mgr = _JobMgr()
 
     async def go() -> None:
-        job = mgr.fill.start_fill(_Session({}), text="lemma a: A sorry\n",
-                             commands=[_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=12)],
-                             timeout_s=20, max_total_s=600, provers="")
+        job = mgr.fill.start_fill(
+            _Session({}),
+            text="lemma a: A sorry\n",
+            commands=[_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=12)],
+            timeout_s=20,
+            max_total_s=600,
+            provers="",
+        )
         await asyncio.wait({job.task}, timeout=5.0)
 
     asyncio.run(go())

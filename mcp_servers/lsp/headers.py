@@ -13,7 +13,8 @@ from .config import Config
 
 
 async def header_fields(
-    client: PoolAsyncClient, text: str,
+    client: PoolAsyncClient,
+    text: str,
 ) -> Tuple[List[str], Optional[str]]:
     """(imports, suggested_field) of a full .thy source's header.
 

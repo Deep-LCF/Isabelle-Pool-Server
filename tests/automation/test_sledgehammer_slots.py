@@ -35,6 +35,7 @@ from tests.sessions.test_sweep import _idle_pool
 # - IR-52: a lookup that met an outdated snapshot reached the client as 500 on six routes
 #   (reviewer L's ``l1``); it is now 409 ``snapshot_outdated`` with ``Retry-After``.
 
+
 def test_ir55_the_slot_wait_shares_the_requests_deadline() -> None:
     """The lock wait used part of the budget: the slot wait gets only the rest, and its 409
     names the slot shortage, not the session."""
@@ -71,6 +72,7 @@ def test_ir55_the_slot_wait_shares_the_requests_deadline() -> None:
 # - Nit: SRV-34's sampler re-reads the pid at check time (a reset inside the /proc scan).
 # - Nit: a fill step whose slot was taken but whose operation never started releases the slot.
 
+
 def test_ir31_the_interactive_slot_wait_is_bounded() -> None:
     manager = SimpleNamespace(memory_management_enabled=False)
     slots = SledgehammerSlots(manager, max_slots=1)
@@ -92,6 +94,7 @@ def test_ir31_the_interactive_slot_wait_is_bounded() -> None:
 # fill step (lock then slot, after S18) and `/sledgehammer` (slot then lock) on one session
 # stalled each other until the interactive wait ran out. No Isabelle: fakes only.
 
+
 class _Slots:
     """A one-slot counter with the SledgehammerSlots surface the callers use."""
 
@@ -99,8 +102,9 @@ class _Slots:
         self.capacity, self.running, self.log = capacity, 0, []  # type: ignore[var-annotated]
         self._cond = asyncio.Condition()
 
-    async def acquire(self, parkable: bool = True, on_wait: Any = None,
-                      deadline: Any = None) -> int:
+    async def acquire(
+        self, parkable: bool = True, on_wait: Any = None, deadline: Any = None
+    ) -> int:
         async with self._cond:
             while self.running >= self.capacity:
                 await self._cond.wait()
@@ -117,13 +121,23 @@ class _Slots:
 
 # what session_ops counts on a session: its request count and the hook of an operation's start
 # and end (nothing to count or rank here), and no fill job on it
-_OPS = dict(_acquire_request=lambda: None, _release_request=lambda: None,
-            in_use_changed=lambda: None, fill_job_active=False)
+_OPS = dict(
+    _acquire_request=lambda: None,
+    _release_request=lambda: None,
+    in_use_changed=lambda: None,
+    fill_job_active=False,
+)
 
 
 def _session() -> Any:
-    s = SimpleNamespace(session_id="s1", **_OPS, sledgehammer_at_command=lambda *a, **k: {
-        "subgoals": 1, "results": ["Try this: by simp (1 ms)", "outcome=some", "method=by simp"]})
+    s = SimpleNamespace(
+        session_id="s1",
+        **_OPS,
+        sledgehammer_at_command=lambda *a, **k: {
+            "subgoals": 1,
+            "results": ["Try this: by simp (1 ms)", "outcome=some", "method=by simp"],
+        },
+    )
     s.fill_queries = s  # the session and its fill queries, in one fake
     s.prover = prover_of(s)  # its prover's memory (tests/fakes/prover.py)
     return s
@@ -141,16 +155,25 @@ def _mixin(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 def _job() -> Any:
-    return fs.FillJob(session_id="s1", text='lemma a: "True"\n  sorry\n', timeout_s=1,
-                      max_total_s=600.0, provers="", targets=[])
+    return fs.FillJob(
+        session_id="s1",
+        text='lemma a: "True"\n  sorry\n',
+        timeout_s=1,
+        max_total_s=600.0,
+        provers="",
+        targets=[],
+    )
 
 
 def _target() -> Any:
-    return fs.SorryTarget(index=1, host_index=0, line=2, node_line=2, col=3, end_col=8,
-                          host_kind="lemma")
+    return fs.SorryTarget(
+        index=1, host_index=0, line=2, node_line=2, col=3, end_col=8, host_kind="lemma"
+    )
 
 
-def test_a_step_waiting_for_its_sessions_lock_holds_no_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_step_waiting_for_its_sessions_lock_holds_no_slot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     m, sess, slots = _mixin(monkeypatch), _session(), None
 
     async def go() -> Any:
@@ -194,6 +217,7 @@ def test_the_route_and_a_fill_step_on_one_session_do_not_stall() -> None:
             order.append(name)
             time.sleep(0.1)
             return name
+
         return fn
 
     async def go() -> float:
@@ -272,13 +296,16 @@ def test_sledgehammer_route_refused_at_critical():
 
     class _Manager:
         memory_policy = property(lambda self: self)  # the pool and its memory policy, in one fake
-        memory = type("M", (), {"read": lambda self: None,
-                                "state_for": lambda self, snap: "critical"})()
+        memory = type(
+            "M", (), {"read": lambda self: None, "state_for": lambda self, snap: "critical"}
+        )()
         memory_management_enabled = True
 
         def __init__(self):
             self.slots = SledgehammerSlots(self, 2)
-            self.atp = SimpleNamespace(track_sledgehammer=lambda _s: contextlib.nullcontext())  # no solver to attribute
+            self.atp = SimpleNamespace(
+                track_sledgehammer=lambda _s: contextlib.nullcontext()
+            )  # no solver to attribute
 
         def get_session(self, sid, lease_id=None, require_lease=True):
             return _Session()
@@ -322,8 +349,9 @@ def test_b2_mem5_3_management_off_a_queued_step_is_not_parked(monkeypatch):
         await slots.acquire(parkable=True)  # another job's step holds the one slot
         seen: List[Any] = []
         try:
-            await slots.acquire(parkable=True, on_wait=lambda p, r: seen.append((p, r)),
-                                deadline=time.time() + 0.3)
+            await slots.acquire(
+                parkable=True, on_wait=lambda p, r: seen.append((p, r)), deadline=time.time() + 0.3
+            )
         except SlotWaitExpired as exc:
             return seen, exc.parked_reason
         return seen, "acquired"
@@ -337,6 +365,7 @@ def test_b2_with_management_on_critical_still_parks(monkeypatch):
     """The control: with management on a fresh critical reading parks a real step (it waits,
     says ``critical`` while parked, and takes no slot)."""
     from server.app.automation import sledgehammer_slots as ss  # noqa: PLC0415
+
     monkeypatch.setattr(ss.Memory, "FILL_PARK_POLL_S", 0.05)
     order: List[str] = []
     sm = _idle_pool(monkeypatch, order, "critical", managed=True, cached="critical")
@@ -344,7 +373,9 @@ def test_b2_with_management_on_critical_still_parks(monkeypatch):
 
     async def go() -> Any:
         seen: List[Any] = []
-        step = asyncio.create_task(slots.acquire(parkable=True, on_wait=lambda p, r: seen.append(r)))
+        step = asyncio.create_task(
+            slots.acquire(parkable=True, on_wait=lambda p, r: seen.append(r))
+        )
         await asyncio.sleep(0.2)
         try:
             return slots.parked_reason(), seen, step.done(), slots.running
@@ -424,8 +455,9 @@ def test_a_fill_step_parks_at_critical_and_runs_once_the_reading_drops(monkeypat
     seen: List[Any] = []
 
     async def go() -> Any:
-        task = asyncio.create_task(slots.acquire(parkable=True,
-                                                 on_wait=lambda p, r: seen.append(r)))
+        task = asyncio.create_task(
+            slots.acquire(parkable=True, on_wait=lambda p, r: seen.append(r))
+        )
         await asyncio.sleep(0.2)
         parked = not task.done()
         mgr.memory.tier = "ok"
@@ -453,6 +485,7 @@ def test_management_off_a_wait_is_a_queue_only():
 def test_the_critical_refusal_is_in_one_place():
     from server.app.api.v1 import deps  # noqa: PLC0415
     from server.app.memory.memory_policy import MemoryPolicy  # noqa: PLC0415
+
     assert not hasattr(MemoryPolicy, "refuse_heavy_if_critical")
     assert "refuse_heavy_if_critical" not in inspect.getsource(deps)
 
@@ -467,6 +500,7 @@ def test_the_critical_refusal_is_in_one_place():
 # management off no reading runs at all. The parked reason is a fact about the queue: ``critical``
 # while a fill step is parked because its reading said so, else None. The 503 carries the reading
 # that refused.
+
 
 def test_interactive_behind_a_parked_step_at_critical_is_refused_at_once(monkeypatch):
     monkeypatch.setattr(ss.Memory, "FILL_PARK_POLL_S", 0.05)
@@ -613,8 +647,9 @@ def test_a_cancelled_parked_step_leaves_no_parked_reason(monkeypatch):
         await slots.acquire(parkable=False)
         seen: List[Any] = []
         with pytest.raises(ss.SlotWaitExpired) as exc:
-            await slots.acquire(parkable=True, on_wait=lambda p, r: seen.append(r),
-                                deadline=time.time() + 0.3)
+            await slots.acquire(
+                parkable=True, on_wait=lambda p, r: seen.append(r), deadline=time.time() + 0.3
+            )
         return during, seen, exc.value.parked_reason, slots.snapshot()["sledgehammer_parked_reason"]
 
     during, seen, why, snap = asyncio.run(go())

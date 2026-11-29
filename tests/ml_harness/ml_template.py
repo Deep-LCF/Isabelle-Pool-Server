@@ -55,10 +55,13 @@ def pin() -> str:
     """The record's pin: the sha256 of the default theory the harness stages (``init.thy`` filled as
     the server fills it, so a change to the template's imports counts) and of every ML file a
     session loads, in their order."""
-    base = thy_init.ThyInit().generate_thy_file(list(thy_init.DEFAULT_IMPORTS), thy_init.DEFAULT_THEORY)
+    base = thy_init.ThyInit().generate_thy_file(
+        list(thy_init.DEFAULT_IMPORTS), thy_init.DEFAULT_THEORY
+    )
     return "# sha256 " + " ".join(
         [f"{thy_init.DEFAULT_THEORY}.thy={hashlib.sha256(base.encode('utf-8')).hexdigest()}"]
-        + [f"{f.name}={hashlib.sha256(f.read_bytes()).hexdigest()}" for f in ml_files()])
+        + [f"{f.name}={hashlib.sha256(f.read_bytes()).hexdigest()}" for f in ml_files()]
+    )
 
 
 def stage(out: Path) -> str:

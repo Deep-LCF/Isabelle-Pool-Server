@@ -27,8 +27,11 @@ from .verdict_corpus import S3F_CHEATS as CHEATS, S3F_HONEST as HONEST  # one co
 
 def _big(api: Api, name: str, body: str) -> dict:
     text = f"theory {name} imports Main begin\n{body}\nend\n"
-    r = api.http.post("/api/v1/sessions/bigstep", timeout=900,
-                      json={"theory_name": name, "theory": text, "field": "HOL"})
+    r = api.http.post(
+        "/api/v1/sessions/bigstep",
+        timeout=900,
+        json={"theory_name": name, "theory": text, "field": "HOL"},
+    )
     assert r.status_code == 200, r.text[:300]
     return r.json()
 

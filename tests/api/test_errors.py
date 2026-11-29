@@ -40,8 +40,11 @@ def test_session_error_handler_returns_detail():
 # (G36), a Java error keeps only Isabelle's line (G25), and every step, chunk and document outcome
 # has its state and retry (outcomes.py).
 
+
 def test_g25_a_java_error_keeps_isabelle_s_line() -> None:
-    text = ("An error occurred while calling o12.step.\n: \n*** Timeout waiting for query (budget 20 ms)\n"
-            "\tat isabelle.Exn$ERROR$.apply(exn.scala:27)")
+    text = (
+        "An error occurred while calling o12.step.\n: \n*** Timeout waiting for query (budget 20 ms)\n"
+        "\tat isabelle.Exn$ERROR$.apply(exn.scala:27)"
+    )
     assert java_error_line(text) == "Timeout waiting for query (budget 20 ms)"
     assert java_error_line(RuntimeError("one line")) == "one line"

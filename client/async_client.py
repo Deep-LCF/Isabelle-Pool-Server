@@ -11,6 +11,7 @@ stays small; the public surface and import path are unchanged:
 - ``inspection`` proof state, source, facts, positional queries, checkpoints
 - ``heaps``      heap pool + parse_theory_header
 """
+
 from __future__ import annotations
 
 from ._base import BASE_URL, HEAP_GROUPS_URL, HEAPS_URL
@@ -30,4 +31,3 @@ __all__ = [
 class PoolAsyncClient(SessionsMixin, ExecutionMixin, InspectionMixin, HeapsMixin):
     """Async client for the Isabelle Pool Server. See the mixin modules for the
     method groups; construct with ``PoolAsyncClient(base_url, timeout)``."""
-

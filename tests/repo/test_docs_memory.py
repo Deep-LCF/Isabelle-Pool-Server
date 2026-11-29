@@ -2,6 +2,7 @@
 IPS needs to be stored somewhere, and eventually be on the website"; fifth fix round B4). It is
 public text: every setting it names exists in the code (core/config.py, or the Scala settings the
 server passes to the gateway), and it holds no local path."""
+
 from __future__ import annotations
 
 import re
@@ -15,6 +16,7 @@ def _models() -> list:
     from mcp_servers.lsp.config import LspSettings  # noqa: PLC0415
     from mcp_servers.stepwise.config import StepwiseSettings  # noqa: PLC0415
     from server.app.core.config import SETTINGS_MODELS  # noqa: PLC0415
+
     return [*SETTINGS_MODELS, StepwiseSettings, LspSettings]  # §14 names the MCP servers' settings
 
 
@@ -46,8 +48,12 @@ def test_claude_md_points_to_docs_memory():
 
 def _defaults() -> dict:
     """The default each setting has in its model (a computed default has none to compare)."""
-    return {_env_names(f)[0]: f.default for model in _models() for f in model.model_fields.values()
-            if f.default_factory is None and isinstance(f.default, (int, float))}
+    return {
+        _env_names(f)[0]: f.default
+        for model in _models()
+        for f in model.model_fields.values()
+        if f.default_factory is None and isinstance(f.default, (int, float))
+    }
 
 
 def test_every_default_docs_memory_states_is_the_codes():
@@ -57,17 +63,29 @@ def test_every_default_docs_memory_states_is_the_codes():
     assert stated, "docs/MEMORY.md states no default"
     code = _defaults()
     assert {name for name, _ in stated} & set(code), "no stated default is compared"
-    wrong = [(name, n, code.get(name)) for name, n in stated
-             if name in code and float(code[name]) != float(n)]
+    wrong = [
+        (name, n, code.get(name))
+        for name, n in stated
+        if name in code and float(code[name]) != float(n)
+    ]
     assert not wrong, wrong
 
 
 def test_no_removed_memory_mechanism_is_named_as_present():
     """The replacement round removed the release ledger's module and setting, the liveness wait and
     the two GC passes (B1, B2, B4): neither docs/MEMORY.md nor CLAUDE.md names them."""
-    removed = ("release_ledger.py", "prover_exit", "ISABELLE_MEMORY_RELEASE_LEDGER_S",
-               "ISABELLE_MEMORY_EVICTION_SETTLE_S", "pending_release_bytes", "note_release",
-               "would_admit_session", "_gc_passes", "at most two GCs", "at most two passes")
+    removed = (
+        "release_ledger.py",
+        "prover_exit",
+        "ISABELLE_MEMORY_RELEASE_LEDGER_S",
+        "ISABELLE_MEMORY_EVICTION_SETTLE_S",
+        "pending_release_bytes",
+        "note_release",
+        "would_admit_session",
+        "_gc_passes",
+        "at most two GCs",
+        "at most two passes",
+    )
     for path in (DOC, ROOT / "CLAUDE.md"):
         text = path.read_text()
         assert not [r for r in removed if r in text], (path.name, [r for r in removed if r in text])
@@ -76,12 +94,21 @@ def test_no_removed_memory_mechanism_is_named_as_present():
 def test_agents_md_and_design_choices_name_no_removed_memory_rule():
     """RMV8-5 (seventh round): AGENTS.md and docs/DESIGN_CHOICES.md are guarded too; the latter's
     1.6 points to docs/MEMORY.md for the rules now in force."""
-    removed = ("release_ledger.py", "prover_exit", "ISABELLE_MEMORY_RELEASE_LEDGER_S",
-               "ISABELLE_MEMORY_EVICTION_SETTLE_S", "pending_release_bytes", "_gc_passes",
-               "settle between evictions, retry admission", "settle/retry came from")
+    removed = (
+        "release_ledger.py",
+        "prover_exit",
+        "ISABELLE_MEMORY_RELEASE_LEDGER_S",
+        "ISABELLE_MEMORY_EVICTION_SETTLE_S",
+        "pending_release_bytes",
+        "_gc_passes",
+        "settle between evictions, retry admission",
+        "settle/retry came from",
+    )
     for path in (ROOT / "AGENTS.md", ROOT / "docs" / "DESIGN_CHOICES.md"):
         text = path.read_text()
         assert not [r for r in removed if r in text], (path.name, [r for r in removed if r in text])
     choices = (ROOT / "docs" / "DESIGN_CHOICES.md").read_text()
-    section = choices[choices.index("### 1.6"):choices.index("### 1.7") if "### 1.7" in choices else None]
+    section = choices[
+        choices.index("### 1.6") : choices.index("### 1.7") if "### 1.7" in choices else None
+    ]
     assert "docs/MEMORY.md" in section

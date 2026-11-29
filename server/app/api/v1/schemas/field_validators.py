@@ -14,8 +14,10 @@ from server.app.core.validate import (
 
 def opt_safe_name(what: str) -> Callable[[Any, Optional[str]], Optional[str]]:
     """Field validator factory: optional path-segment-safe identifier."""
+
     def _v(cls: Any, v: Optional[str]) -> Optional[str]:
         return None if v is None else validate_safe_name(v, what)
+
     return _v
 
 

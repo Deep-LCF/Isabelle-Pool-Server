@@ -20,7 +20,12 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from server.app.api.v1.router import router as api_router
 from server.app.core import metrics
 from server.app.core.config import API, Logging, Server
-from server.app.core.logging import get_logger, reset_logging_context, set_logging_context, setup_logging
+from server.app.core.logging import (
+    get_logger,
+    reset_logging_context,
+    set_logging_context,
+    setup_logging,
+)
 from server.app.api.v1.answers import exception_answer, failure_response
 from server.app.errors import Retry, SessionError, SessionPoisoned, State
 from server.app.gateway.backend_waits import POISONED_TEXT
@@ -37,7 +42,9 @@ logger = get_logger(__name__)
 async def lifespan(app: FastAPI):
     with_startup = time.time()
     logger.info("application startup initiated")
-    sm = SessionManager()  # uses Server.IDLE_TIMEOUT_SECONDS, DEFAULT_POOL_SIZE, INITIAL_SESSIONS from config
+    sm = (
+        SessionManager()
+    )  # uses Server.IDLE_TIMEOUT_SECONDS, DEFAULT_POOL_SIZE, INITIAL_SESSIONS from config
     try:
         await sm.startup()
         sm.sweep.start()
@@ -185,24 +192,41 @@ def _json_safe(value: Any) -> Any:
 async def handle_request_validation(request: Request, exc: RequestValidationError) -> JSONResponse:
     """422 for a request the schema refuses: nothing ran (``detail`` keeps FastAPI's list)."""
     logger.warning("invalid request on %s: %s", request.url.path, exc.errors())
-    return failure_response(422, "invalid_request", _json_safe(jsonable_encoder(exc.errors())),
-                            State.UNCHANGED, Retry.CHANGE_INPUT)
+    return failure_response(
+        422,
+        "invalid_request",
+        _json_safe(jsonable_encoder(exc.errors())),
+        State.UNCHANGED,
+        Retry.CHANGE_INPUT,
+    )
 
 
 @app.exception_handler(StarletteHTTPException)
 async def handle_http_exception(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     """Starlette's own answers (an unknown path, a wrong method): nothing ran."""
-    word = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, f"http_{exc.status_code}")
-    return failure_response(exc.status_code, word, exc.detail, State.UNCHANGED, Retry.NEVER,
-                            headers=dict(exc.headers or {}))
+    word = {404: "not_found", 405: "method_not_allowed"}.get(
+        exc.status_code, f"http_{exc.status_code}"
+    )
+    return failure_response(
+        exc.status_code,
+        word,
+        exc.detail,
+        State.UNCHANGED,
+        Retry.NEVER,
+        headers=dict(exc.headers or {}),
+    )
 
 
 @app.exception_handler(Exception)
 async def handle_uncaught_exception(request: Request, exc: Exception) -> JSONResponse:
     logger.exception("uncaught exception on %s", request.url.path)
     return failure_response(
-        500, "internal_error", "internal server error (logged on the server); what the call "
-        "changed is unknown", State.UNKNOWN, Retry.CHECK_STATE)
+        500,
+        "internal_error",
+        "internal server error (logged on the server); what the call changed is unknown",
+        State.UNKNOWN,
+        Retry.CHECK_STATE,
+    )
 
 
 # CORS admits only the origins listed in ISABELLE_CORS_ORIGINS, none by default: an origin

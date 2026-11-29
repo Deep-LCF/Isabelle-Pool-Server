@@ -2,6 +2,7 @@
 classifier for small-step / bigstep results).
 The sledgehammer answers' classifier is ``server/app/automation/sledgehammer_results.py``.
 """
+
 import json
 from typing import Dict, List, Optional, Tuple
 
@@ -108,8 +109,9 @@ def has_error_output(result: Optional[ReplResult]) -> bool:
     """A step fails on an error-severity message among its own commands, or an own
     command whose PIDE status is ``failed``; warnings never fail it.
     The text heuristics (``split_error_and_warning_output``) are off this path."""
-    return (any(m.get("sev") == "error" for m in result_messages(result))
-            or "failed" in result_statuses(result))
+    return any(
+        m.get("sev") == "error" for m in result_messages(result)
+    ) or "failed" in result_statuses(result)
 
 
 def is_syntax_successful(result: Optional[ReplResult]) -> bool:
@@ -131,8 +133,9 @@ def get_error_message(result: Optional[ReplResult]) -> str:
 
 def get_warning_message(result: Optional[ReplResult]) -> str:
     """The step's warning messages (severity warning)."""
-    return "\n".join(m.get("text", "") for m in result_messages(result)
-                     if m.get("sev") == "warning").strip()
+    return "\n".join(
+        m.get("text", "") for m in result_messages(result) if m.get("sev") == "warning"
+    ).strip()
 
 
 def get_output_message(result: ReplResult) -> str:
@@ -148,4 +151,6 @@ def get_output_message(result: ReplResult) -> str:
 def step_flags(result: object) -> Dict[str, bool]:
     """What a step left, as the backend says (``Repl_Result``): its text is in the node, it
     was inserted at all, its budget expired. False for a result without them (test fakes)."""
-    return {k: bool(getattr(result, k, lambda: False)()) for k in ("in_node", "inserted", "timed_out")}
+    return {
+        k: bool(getattr(result, k, lambda: False)()) for k in ("in_node", "inserted", "timed_out")
+    }

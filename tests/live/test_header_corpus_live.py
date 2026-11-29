@@ -17,8 +17,11 @@ import pytest
 
 from .support import Api
 
-CORPUS = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "header_corpus.json")
-                    .read_text(encoding="utf-8"))
+CORPUS = json.loads(
+    (Path(__file__).resolve().parents[1] / "fixtures" / "header_corpus.json").read_text(
+        encoding="utf-8"
+    )
+)
 
 
 @pytest.mark.parametrize("row", CORPUS, ids=[r["id"] for r in CORPUS])
@@ -30,13 +33,22 @@ def test_the_gateway_reads_each_header_as_recorded(api: Api, row: Dict[str, Any]
 def test_the_session_graph_chooses_the_image(api: Api) -> None:
     """Isabelle2026's graph: HOL-Number_Theory is built on HOL-Computational_Algebra, so it
     covers it; HOL-Analysis is built on HOL alone, so with HOL-Library the first named wins."""
+
     def field(text: str) -> Any:
         return api.http.post("/api/v1/parse_theory_header", json={"text": text}).json()[
-            "suggested_field"]
-    assert field('theory A imports "HOL-Computational_Algebra.Primes" '
-                 '"HOL-Number_Theory.Residues" begin') == "HOL-Number_Theory"
-    assert field('theory B imports "HOL-Analysis.Derivative" "HOL-Library.Multiset" '
-                 'begin') == "HOL-Analysis"
+            "suggested_field"
+        ]
+
+    assert (
+        field(
+            'theory A imports "HOL-Computational_Algebra.Primes" "HOL-Number_Theory.Residues" begin'
+        )
+        == "HOL-Number_Theory"
+    )
+    assert (
+        field('theory B imports "HOL-Analysis.Derivative" "HOL-Library.Multiset" begin')
+        == "HOL-Analysis"
+    )
 
 
 def test_a_load_whose_header_isabelle_cannot_read_runs_nothing(api: Api) -> None:

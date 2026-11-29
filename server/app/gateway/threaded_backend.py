@@ -27,6 +27,7 @@ class ThreadedBackend:
     EXIT_TIMEOUT: float = Repl.BACKEND_EXIT_TIMEOUT
     JOIN_TIMEOUT: float = Repl.BACKEND_JOIN_TIMEOUT
     QUEUE_POLL_TIMEOUT: float = Repl.BACKEND_QUEUE_POLL
+
     def __init__(self, backend: ReplBackend, name: str):
         self._backend = backend
         self._name = name
@@ -48,7 +49,9 @@ class ThreadedBackend:
             fut.set_exception(RuntimeError(f"Backend {self._name} is shutting down"))
             return fut
         self._q.put(_Job(fn=fn, fut=fut, ctx=contextvars.copy_context()))
-        logger.debug("job submitted to threaded backend worker=%s queue_size=%s", self._name, self._q.qsize())
+        logger.debug(
+            "job submitted to threaded backend worker=%s queue_size=%s", self._name, self._q.qsize()
+        )
         return fut
 
     def _run(self) -> None:
@@ -87,7 +90,9 @@ class ThreadedBackend:
             except queue.Empty:
                 break
         if cancelled:
-            logger.info("cancelled %s pending jobs during shutdown worker=%s", cancelled, self._name)
+            logger.info(
+                "cancelled %s pending jobs during shutdown worker=%s", cancelled, self._name
+            )
 
         # 2. Ask the JVM to stop this backend's Isabelle sessions (poly process
         #    trees + in-JVM Isabelle server). exit() runs on its OWN thread, not

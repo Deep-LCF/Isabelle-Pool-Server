@@ -63,8 +63,14 @@ def client():
 
 
 def test_f6_memory_endpoint_shows_a_recorded_gc(client):
-    entry = safety_net.record("gc", session_id="s-1", freed_mb=812.5, heap_before_mb=1210.0,
-                              heap_after_mb=397.5, took_s=1.2)
+    entry = safety_net.record(
+        "gc",
+        session_id="s-1",
+        freed_mb=812.5,
+        heap_before_mb=1210.0,
+        heap_after_mb=397.5,
+        took_s=1.2,
+    )
     body = client.get("/api/v1/memory").json()
     net = body["safety_net"]
     (row,) = [a for a in net["actions"] if a["kind"] == "gc"]
@@ -84,10 +90,17 @@ def test_f6_actions_are_newest_first_and_each_kind_is_capped(monkeypatch):
     safety_net.record("gc", session_id="old")
     for i in range(10):  # a frequent kind never pushes out a rare one
         safety_net.record("oom_score_adj", pid=100 + i, cls="session_leased_idle", value=500)
-    safety_net.record("out_of_store", session_id="s-2", line="Run out of store - interrupting threads")
+    safety_net.record(
+        "out_of_store", session_id="s-2", line="Run out of store - interrupting threads"
+    )
     rows = safety_net.actions()
-    assert [r["kind"] for r in rows] == ["out_of_store", "oom_score_adj", "oom_score_adj",
-                                         "oom_score_adj", "gc"]
+    assert [r["kind"] for r in rows] == [
+        "out_of_store",
+        "oom_score_adj",
+        "oom_score_adj",
+        "oom_score_adj",
+        "gc",
+    ]
     assert [r["pid"] for r in rows if r["kind"] == "oom_score_adj"] == [109, 108, 107]
     assert rows[-1]["session_id"] == "old"
 
@@ -132,9 +145,15 @@ PROVER_A, PROVER_B, SOLVER_PID, BUILD_PID, STRANGER = 70012, 70022, 70032, 70040
 PROCS: Dict[int, Tuple[int, str]] = {  # pid -> (ppid, comm)
     ME: (1, "python"),
     GW: (ME, "java"),
-    70010: (GW, "bash_process"), 70011: (70010, "bash"), PROVER_A: (70011, "poly"),
-    70020: (GW, "bash_process"), 70021: (70020, "bash"), PROVER_B: (70021, "poly"),
-    70030: (GW, "bash_process"), 70031: (70030, "bash"), SOLVER_PID: (70031, "vampire"),
+    70010: (GW, "bash_process"),
+    70011: (70010, "bash"),
+    PROVER_A: (70011, "poly"),
+    70020: (GW, "bash_process"),
+    70021: (70020, "bash"),
+    PROVER_B: (70021, "poly"),
+    70030: (GW, "bash_process"),
+    70031: (70030, "bash"),
+    SOLVER_PID: (70031, "vampire"),
     BUILD_PID: (ME, "isabelle"),
     STRANGER: (1, "poly"),  # not the server's: never written
 }
@@ -157,8 +176,9 @@ def proc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     (root / "self").mkdir()
     (root / "self" / "oom_score_adj").write_text("0\n")  # this OS has the file
     monkeypatch.setattr(procfs, "PROC_ROOT", str(root))
-    install(monkeypatch, {pid: Proc(ppid, comm, rss=100 * 1024)
-                          for pid, (ppid, comm) in PROCS.items()})
+    install(
+        monkeypatch, {pid: Proc(ppid, comm, rss=100 * 1024) for pid, (ppid, comm) in PROCS.items()}
+    )
     oom_ranking.reset()
     yield root
     oom_ranking.reset()
@@ -187,12 +207,16 @@ def _adj(root: Path, pid: int) -> int:
 
 
 def _oom_records() -> List[Tuple[Any, Any]]:
-    return [(a["cls"], a["value"]) for a in reversed(safety_net.actions())
-            if a["kind"] == "oom_score_adj"]  # no pid since the second fix round (NET3-11)
+    return [
+        (a["cls"], a["value"])
+        for a in reversed(safety_net.actions())
+        if a["kind"] == "oom_score_adj"
+    ]  # no pid since the second fix round (NET3-11)
 
 
 class _Sess:
     prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
+
     def __init__(self, pid: int, leased: bool = False, in_use: bool = False) -> None:
         self.ml_pid, self.leased, self.in_use = pid, leased, in_use
 
@@ -202,7 +226,9 @@ def test_f3_each_class_gets_its_value(proc: Path) -> None:
     assert oom_ranking.rank_session(_Sess(PROVER_A, leased=True)) and _adj(proc, PROVER_A) == 500
     assert oom_ranking.rank_session(_Sess(PROVER_A, leased=True, in_use=True))
     assert _adj(proc, PROVER_A) == 300
-    assert oom_ranking.mark_build(type("P", (), {"pid": BUILD_PID})()) and _adj(proc, BUILD_PID) == 900
+    assert (
+        oom_ranking.mark_build(type("P", (), {"pid": BUILD_PID})()) and _adj(proc, BUILD_PID) == 900
+    )
     oom_ranking.rank_gateway_tree(mm.gateway_descendants(GW, [PROVER_A]))
     assert _adj(proc, SOLVER_PID) == 1000
     assert _adj(proc, PROVER_B) == 800  # a prover no session knows yet: no lease known
@@ -212,8 +238,15 @@ def test_f3_each_class_gets_its_value(proc: Path) -> None:
 
 def test_f3_values_follow_the_session_state_and_each_change_is_recorded_once(proc: Path) -> None:
     s = _Sess(PROVER_A)
-    for leased, in_use in [(False, False), (True, False), (True, True), (True, True),
-                           (True, False), (False, False), (False, False)]:
+    for leased, in_use in [
+        (False, False),
+        (True, False),
+        (True, True),
+        (True, True),
+        (True, False),
+        (False, False),
+        (False, False),
+    ]:
         s.leased, s.in_use = leased, in_use
         oom_ranking.rank_session(s)
     assert _adj(proc, PROVER_A) == 800
@@ -242,8 +275,13 @@ def test_f3_a_reused_pid_is_a_new_process(proc: Path) -> None:
 def test_f3_the_snapshot_and_the_memory_endpoint_show_the_class_table(proc: Path, client) -> None:
     oom_ranking.rank_session(_Sess(PROVER_A, leased=True))
     table = client.get("/api/v1/memory").json()["safety_net"]["oom_score_adj"]
-    assert table["values"] == {"solver": 1000, "build": 900, "session_unleased": 800,
-                               "session_leased_idle": 500, "session_leased_running": 300}
+    assert table["values"] == {
+        "solver": 1000,
+        "build": 900,
+        "session_unleased": 800,
+        "session_leased_idle": 500,
+        "session_leased_running": 300,
+    }
     assert table["supported"] is True and table["mode"] == "dynamic"
     assert table["processes"]["session_leased_idle"] == 1
 
@@ -258,11 +296,13 @@ def _kernel(minimum: int, tries: Any = None) -> Any:
         if tries is not None:
             tries.append((pid, value))
         return "denied" if value < minimum else real(pid, value)
+
     return write
 
 
-def test_f3_a_refused_lowering_switches_to_raise_only(proc: Path, log: _Log,
-                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+def test_f3_a_refused_lowering_switches_to_raise_only(
+    proc: Path, log: _Log, monkeypatch: pytest.MonkeyPatch
+) -> None:
     tries: List[Tuple[int, int]] = []
     monkeypatch.setattr(procfs, "write_oom_score_adj", _kernel(600, tries))  # OOMScoreAdjust=600
     s = _Sess(PROVER_A)
@@ -280,8 +320,9 @@ def test_f3_a_refused_lowering_switches_to_raise_only(proc: Path, log: _Log,
     assert (refused["value"], refused["current"], refused["mode"]) == (500, 800, "raise_only")
 
 
-def test_f3_a_new_process_above_its_class_keeps_its_value(proc: Path, log: _Log,
-                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+def test_f3_a_new_process_above_its_class_keeps_its_value(
+    proc: Path, log: _Log, monkeypatch: pytest.MonkeyPatch
+) -> None:
     (proc / str(PROVER_A) / "oom_score_adj").write_text("900\n")  # inherited, minimum 900
     monkeypatch.setattr(procfs, "write_oom_score_adj", _kernel(900))
     assert not oom_ranking.rank_session(_Sess(PROVER_A))
@@ -289,8 +330,9 @@ def test_f3_a_new_process_above_its_class_keeps_its_value(proc: Path, log: _Log,
     assert oom_ranking.apply(PROVER_A, oom_ranking.SOLVER) and _adj(proc, PROVER_A) == 1000
 
 
-def test_f3_a_failed_write_logs_once_and_never_raises(proc: Path, log: _Log,
-                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+def test_f3_a_failed_write_logs_once_and_never_raises(
+    proc: Path, log: _Log, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # denied, and not a lowering: the kernel's EACCES as ``open`` raises it (a file mode would
     # not stop root, which the container's test run is)
     target = str(proc / str(PROVER_A) / "oom_score_adj")
@@ -314,6 +356,7 @@ def test_f3_a_failed_write_logs_once_and_never_raises(proc: Path, log: _Log,
 
     def boom(_pid: int) -> int:
         raise RuntimeError("broken /proc")
+
     monkeypatch.setattr(procfs, "read_starttime", boom)
     for _ in range(3):
         assert not oom_ranking.apply(SOLVER_PID, oom_ranking.SOLVER)
@@ -323,8 +366,9 @@ def test_f3_a_failed_write_logs_once_and_never_raises(proc: Path, log: _Log,
 
 
 @pytest.mark.parametrize("what", ["no proc", "no oom_score_adj"])
-def test_f3_another_os_is_a_logged_no_op(tmp_path: Path, log: _Log,
-                                          monkeypatch: pytest.MonkeyPatch, what: str) -> None:
+def test_f3_another_os_is_a_logged_no_op(
+    tmp_path: Path, log: _Log, monkeypatch: pytest.MonkeyPatch, what: str
+) -> None:
     root = tmp_path / "proc"
     if what == "no oom_score_adj":  # a /proc without the file (an old or foreign kernel)
         (root / str(PROVER_A)).mkdir(parents=True)
@@ -380,7 +424,9 @@ def test_f3_the_sweep_ranks_the_pool(proc: Path) -> None:
     assert _adj(proc, SOLVER_PID) == 1000 and _adj(proc, GW) == 0
 
 
-def test_f3_builds_are_marked_when_they_start(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_f3_builds_are_marked_when_they_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     from server.app.bigstep.build_verify import BuildVerifier  # pylint: disable=import-outside-toplevel
     from server.app.heaps.heap_pool import HeapPool  # pylint: disable=import-outside-toplevel
 
@@ -398,8 +444,15 @@ def test_f3_builds_are_marked_when_they_start(monkeypatch: pytest.MonkeyPatch, t
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake)
     v = BuildVerifier(isabelle_bin="isabelle", temp_parent=tmp_path)
-    asyncio.run(v.verify(theory_name="T", theory_text="theory T imports Main begin\nend\n",
-                         dependencies=["Main"], field="HOL", timeout=60))
+    asyncio.run(
+        v.verify(
+            theory_name="T",
+            theory_text="theory T imports Main begin\nend\n",
+            dependencies=["Main"],
+            field="HOL",
+            timeout=60,
+        )
+    )
     assert marked == [4321]
     proj = tmp_path / "proj"
     proj.mkdir()

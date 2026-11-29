@@ -27,10 +27,10 @@ class StoppedBy(str, Enum):
     """Who stopped a fill job (``stopped_by``)."""
 
     MEMORY_ERROR = "memory_error"  # the job's prover ran out of store and died
-    CANCEL = "cancel"              # DELETE …/fill_sorries
-    RELEASE = "release"            # POST …/release
-    CLOSE = "close"                # DELETE …/sessions/{id} (its lease or the admin token)
-    REAP = "reap"                  # the idle or abandoned-lease reaper closed the session
+    CANCEL = "cancel"  # DELETE …/fill_sorries
+    RELEASE = "release"  # POST …/release
+    CLOSE = "close"  # DELETE …/sessions/{id} (its lease or the admin token)
+    REAP = "reap"  # the idle or abandoned-lease reaper closed the session
     SESSION_LOST = "session_lost"  # the session was discarded: a dead prover, a poisoned
     #                                session, a lost helper session, a gateway restart
 
@@ -38,16 +38,16 @@ class StoppedBy(str, Enum):
 class CheckCause(str, Enum):
     """Why the final check did not run or did not confirm (``final_check.cause``)."""
 
-    MAX_TOTAL_S = "max_total_s"          # the job's wall budget ran out before a load or a check
+    MAX_TOTAL_S = "max_total_s"  # the job's wall budget ran out before a load or a check
     MEMORY_ERROR = StoppedBy.MEMORY_ERROR.value  # a memory error of the job's own load or prover
     RELEASE = StoppedBy.RELEASE.value
     CLOSE = StoppedBy.CLOSE.value
     REAP = StoppedBy.REAP.value
     SESSION_LOST = StoppedBy.SESSION_LOST.value
-    JOB_ERROR = "job_error"              # the job's own exception
-    LOAD_FAILED = "load_failed"          # a load that timed out, was refused or failed
-    SECOND_CHECK = "second_check"        # the second check still disagreed
-    LATE_PROOF = "late_proof"            # a proof landed after the final check fixed its text, which
+    JOB_ERROR = "job_error"  # the job's own exception
+    LOAD_FAILED = "load_failed"  # a load that timed out, was refused or failed
+    SECOND_CHECK = "second_check"  # the second check still disagreed
+    LATE_PROOF = "late_proof"  # a proof landed after the final check fixed its text, which
     #                                      had no other cause: no load covered it (a late proof never
     #                                      replaces another cause)
 
@@ -57,8 +57,10 @@ class CheckCause(str, Enum):
 STOP_REASONS: Dict[StoppedBy, str] = {
     StoppedBy.RELEASE: "the session's lease ended with the job",
     StoppedBy.CLOSE: "the session was closed, and the job ended with it",
-    StoppedBy.REAP: ("the server closed the session (an idle session, or a lease idle for over "
-                     "ISABELLE_MAX_LEASE_AGE), and the job ended with it"),
+    StoppedBy.REAP: (
+        "the server closed the session (an idle session, or a lease idle for over "
+        "ISABELLE_MAX_LEASE_AGE), and the job ended with it"
+    ),
     StoppedBy.CANCEL: "the job was cancelled",
     StoppedBy.SESSION_LOST: "the job's session was lost",
     StoppedBy.MEMORY_ERROR: "a memory error stopped the job",

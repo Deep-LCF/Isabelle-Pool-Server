@@ -34,25 +34,43 @@ pytest.importorskip("mcp")
 from mcp_servers.lsp import fill_advice, fill_tools  # noqa: E402  (after the mcp check)
 
 
-DIED_200 = {"success": False, "error": "prover process died", "error_kind": "prover_died",
-            "state": "discarded", "retry": "new_session", "commands": [], "proof_open": False}
+DIED_200 = {
+    "success": False,
+    "error": "prover process died",
+    "error_kind": "prover_died",
+    "state": "discarded",
+    "retry": "new_session",
+    "commands": [],
+    "proof_open": False,
+}
 
 
-GONE_404 = {"error": "session_gone", "detail": "its prover died", "state": "discarded",
-            "retry": "new_session"}
+GONE_404 = {
+    "error": "session_gone",
+    "detail": "its prover died",
+    "state": "discarded",
+    "retry": "new_session",
+}
 
 
 def _busy(sid: str) -> httpx.HTTPStatusError:
     req = httpx.Request("DELETE", f"http://t/api/v1/sessions/{sid}")
-    return httpx.HTTPStatusError("409", request=req, response=httpx.Response(
-        409, json={"error": "session_busy", "state": "unchanged", "retry": "after_seconds"},
-        request=req))
+    return httpx.HTTPStatusError(
+        "409",
+        request=req,
+        response=httpx.Response(
+            409,
+            json={"error": "session_busy", "state": "unchanged", "retry": "after_seconds"},
+            request=req,
+        ),
+    )
 
 
 def _gone(sid: str, route: str) -> httpx.HTTPStatusError:
     req = httpx.Request("POST", f"http://t/api/v1/sessions/{sid}/{route}")
-    return httpx.HTTPStatusError("404", request=req,
-                                 response=httpx.Response(404, json=GONE_404, request=req))
+    return httpx.HTTPStatusError(
+        "404", request=req, response=httpx.Response(404, json=GONE_404, request=req)
+    )
 
 
 class _Racy(_StepwiseFake):
@@ -94,6 +112,7 @@ class _Racy(_StepwiseFake):
 
 def _with(fake: Any, body: Any) -> Any:
     from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
+
     saved = sw.pool._client  # pylint: disable=protected-access
     sw.pool._client = fake  # pylint: disable=protected-access
     try:
@@ -114,8 +133,11 @@ def _race(late: str, tool: str):
 
         async def go():
             await sw.enter_theory(name="T", ctx=ctx)
-            call = (sw.verify_chunk(text="lemma x: True by auto", ctx=ctx) if tool == "verify_chunk"
-                    else sw.rollback(ctx=ctx))
+            call = (
+                sw.verify_chunk(text="lemma x: True by auto", ctx=ctx)
+                if tool == "verify_chunk"
+                else sw.rollback(ctx=ctx)
+            )
             pending = asyncio.ensure_future(call)
             await fake.running.wait()
             entered = await sw.enter_theory(name="U", ctx=ctx)
@@ -133,16 +155,29 @@ def _race(late: str, tool: str):
     return _with(fake, body)
 
 
-@pytest.mark.parametrize("late,tool", [("200", "verify_chunk"), ("404", "verify_chunk"),
-                                       ("200", "rollback"), ("404", "rollback")],
-                         ids=["seen_200", "guard_404", "rollback_200", "rollback_404"])
+@pytest.mark.parametrize(
+    "late,tool",
+    [("200", "verify_chunk"), ("404", "verify_chunk"), ("200", "rollback"), ("404", "rollback")],
+    ids=["seen_200", "guard_404", "rollback_200", "rollback_404"],
+)
 def test_c2_a_late_lost_answer_keeps_the_theory_entered_after_it(late, tool):
     """Reviewer's test, inverted: U stays current, its session stays recorded and is the one the
     next call uses; the connection's end closes it. t1, which the server discarded, leaves the
     records (the server has nothing left to close)."""
     entered, out, cur, recs, nxt, closed = _race(late, tool)
-    print("C2:", late, tool, "| current:", cur, "| records:", recs, "| next:", str(nxt)[:80],
-          "| closed:", closed)
+    print(
+        "C2:",
+        late,
+        tool,
+        "| current:",
+        cur,
+        "| records:",
+        recs,
+        "| next:",
+        str(nxt)[:80],
+        "| closed:",
+        closed,
+    )
     assert "entered theory 'U'" in entered and "discarded" in str(out)
     assert cur is not None and cur.session_id == "t2" and cur.theory == "U"
     assert recs == ["t2"]
@@ -177,17 +212,30 @@ def test_c2_a_lost_answer_about_the_current_theory_still_drops_it():
 
 def test_c2_session_of_reads_the_answering_session_from_the_request():
     from mcp_servers.common.client import session_of  # pylint: disable=import-outside-toplevel
+
     assert session_of(_gone("abc-1", "verify_chunk")) == "abc-1"
     req = httpx.Request("DELETE", "http://t/prefix/api/v1/sessions/xyz")
-    assert session_of(httpx.HTTPStatusError("404", request=req,
-                                            response=httpx.Response(404, request=req))) == "xyz"
+    assert (
+        session_of(
+            httpx.HTTPStatusError("404", request=req, response=httpx.Response(404, request=req))
+        )
+        == "xyz"
+    )
     req = httpx.Request("GET", "http://t/api/v1/sessions")  # the list: no session named
-    assert session_of(httpx.HTTPStatusError("404", request=req,
-                                            response=httpx.Response(404, request=req))) is None
+    assert (
+        session_of(
+            httpx.HTTPStatusError("404", request=req, response=httpx.Response(404, request=req))
+        )
+        is None
+    )
     # the client's own big-step URL (fifth round, MCP6-4): its route name reads as an id, harmless
     req = httpx.Request("POST", "http://t/api/v1/sessions/bigstep")
-    assert session_of(httpx.HTTPStatusError("404", request=req,
-                                            response=httpx.Response(404, request=req))) == "bigstep"
+    assert (
+        session_of(
+            httpx.HTTPStatusError("404", request=req, response=httpx.Response(404, request=req))
+        )
+        == "bigstep"
+    )
     assert session_of(RuntimeError("no request")) is None
 
 
@@ -198,6 +246,7 @@ def test_c2_the_lsp_drops_only_the_binding_whose_call_answered(tmp_path):
     from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
     from tests.mcp.common.test_connections import DocFake  # pylint: disable=import-outside-toplevel
     from tests.mcp.lsp.test_lsp_connections import _clear, _thy  # pylint: disable=import-outside-toplevel
+
     pool, saved = lsp_server.pool, lsp_server.pool._client  # pylint: disable=protected-access
     pool._client = DocFake()  # pylint: disable=protected-access
     _clear(pool)
@@ -235,6 +284,7 @@ def test_mcp6_4_session_of_s_docstring_says_what_it_reads():
     """``session_of`` reads the segment after ``/sessions/``; the client's acquire and big-step
     URLs live under ``/sessions/`` too, so their route name reads as an id (harmless)."""
     from mcp_servers.common.client import session_of  # pylint: disable=import-outside-toplevel
+
     doc = " ".join((session_of.__doc__ or "").split())
     assert "/api/v1/sessions/acquire" in doc and "/api/v1/sessions/bigstep" in doc
     assert "harmless" in doc and "every session route of the client is" not in doc
@@ -248,8 +298,14 @@ def _session_of_on(call):
 
     async def go():
         c = PoolAsyncClient("http://t")
-        c.client = httpx.AsyncClient(base_url="http://t", transport=httpx.MockTransport(
-            lambda req: httpx.Response(404, json={"error": "session_gone", "state": "discarded"})))
+        c.client = httpx.AsyncClient(
+            base_url="http://t",
+            transport=httpx.MockTransport(
+                lambda req: httpx.Response(
+                    404, json={"error": "session_gone", "state": "discarded"}
+                )
+            ),
+        )
         try:
             await call(c)
         except httpx.HTTPStatusError as exc:
@@ -257,6 +313,7 @@ def _session_of_on(call):
         finally:
             await c.client.aclose()
         return "no error"
+
     return asyncio.run(go())
 
 
@@ -266,12 +323,17 @@ def test_mcp6_4_session_of_on_the_client_s_own_urls():
     none."""
     from client._base import BASE_URL  # pylint: disable=import-outside-toplevel
     from mcp_servers.common.client import session_of  # pylint: disable=import-outside-toplevel
+
     req = httpx.Request("POST", f"http://t{BASE_URL}/bigstep")  # verify_bigstep_text's URL
-    bigstep = session_of(httpx.HTTPStatusError("404", request=req,
-                                               response=httpx.Response(404, request=req)))
-    got = [_session_of_on(lambda c: c.verify_chunk("abc", "x", lease_id="L")),
-           _session_of_on(lambda c: c.acquire_session(["Main"], "HOL")), bigstep,
-           _session_of_on(lambda c: c.list_sessions())]
+    bigstep = session_of(
+        httpx.HTTPStatusError("404", request=req, response=httpx.Response(404, request=req))
+    )
+    got = [
+        _session_of_on(lambda c: c.verify_chunk("abc", "x", lease_id="L")),
+        _session_of_on(lambda c: c.acquire_session(["Main"], "HOL")),
+        bigstep,
+        _session_of_on(lambda c: c.list_sessions()),
+    ]
     assert got == ["abc", "acquire", "bigstep", None]
 
 
@@ -319,18 +381,33 @@ def test_mcp6_4_the_readme_s_fill_row_is_current():
     per-row fields and the lemma verdicts, and words the end advice as the fields give it (C1,
     C3; replacement round A5)."""
     row = _readme_row("isabelle_fill_sorries")
-    for field in ("cause", "`stopped_by`", "`tried`", "`cut_by`", "`confirmed: false`",
-                  "`lemmas: [{name, line, verdict, cause, rests_on, sorry_lines, oracles, error}]`",
-                  "`cannot_be_read`", "`memory_error`"):
+    for field in (
+        "cause",
+        "`stopped_by`",
+        "`tried`",
+        "`cut_by`",
+        "`confirmed: false`",
+        "`lemmas: [{name, line, verdict, cause, rests_on, sorry_lines, oracles, error}]`",
+        "`cannot_be_read`",
+        "`memory_error`",
+    ):
         assert field in row, field
     assert "not_needed, loads, reason" not in row  # the list before C1 (no `cause`)
 
 
 def _gone_line(record):
     req = httpx.Request("GET", "http://t/api/v1/sessions/s1/fill_sorries")
-    resp = httpx.Response(404, json={"error": "session_gone", "state": "discarded",
-                                     "retry": "new_session", "fill_job": record,
-                                     "detail": "session s1 ended 3 s ago: reaped"}, request=req)
+    resp = httpx.Response(
+        404,
+        json={
+            "error": "session_gone",
+            "state": "discarded",
+            "retry": "new_session",
+            "fill_job": record,
+            "detail": "session s1 ended 3 s ago: reaped",
+        },
+        request=req,
+    )
     out = fill_tools._fill_error(httpx.HTTPStatusError("404", request=req, response=resp))  # pylint: disable=protected-access
     return out["advice"][-1]
 
@@ -338,11 +415,27 @@ def _gone_line(record):
 def test_mcp6_4_a_reaped_session_s_404_line_does_not_say_discarded():
     """The reaper closes a session (``stopped_by: reap``): the 404's line no longer says the
     session was discarded; it says the session ended (the detail says how)."""
-    record = {"status": "error", "n": 1, "done": 1, "filled": 0, "patched_text": "",
-              "stopped_by": "reap", "error": "the server closed the session",
-              "final_check": {"status": "not_run", "cause": "reap", "loads": 0, "reason": "reap"},
-              "results": [{"index": 3, "line": 2, "outcome": "skipped", "method": None,
-                           "reason": "not tried", "tried": False, "cut_by": "reap"}]}
+    record = {
+        "status": "error",
+        "n": 1,
+        "done": 1,
+        "filled": 0,
+        "patched_text": "",
+        "stopped_by": "reap",
+        "error": "the server closed the session",
+        "final_check": {"status": "not_run", "cause": "reap", "loads": 0, "reason": "reap"},
+        "results": [
+            {
+                "index": 3,
+                "line": 2,
+                "outcome": "skipped",
+                "method": None,
+                "reason": "not tried",
+                "tried": False,
+                "cut_by": "reap",
+            }
+        ],
+    }
     line = _gone_line(record)
     print("MCP6-4 reap:", line)
     assert "discarded" not in line and "has ended" in line and "see detail" in line
@@ -352,10 +445,20 @@ def test_mcp6_4_a_reaped_session_s_404_line_does_not_say_discarded():
 def test_mcp6_4_the_stopping_line_names_stopped_by_when_error_is_empty():
     """C1-n9: a job the server is stopping whose ``error`` is still empty: the line names the
     server's ``stopped_by`` word, not the generic "a cancel or a memory error"."""
-    body = {"status": "running", "stopping": True, "n": 2, "done": 1, "filled": 0,
-            "stopped_by": "memory_error", "error": None, "patched_text": "",
-            "results": [{"index": 3, "line": 2, "outcome": "none", "method": None},
-                        {"index": 5, "line": 4, "outcome": "pending", "method": None}]}
+    body = {
+        "status": "running",
+        "stopping": True,
+        "n": 2,
+        "done": 1,
+        "filled": 0,
+        "stopped_by": "memory_error",
+        "error": None,
+        "patched_text": "",
+        "results": [
+            {"index": 3, "line": 2, "outcome": "none", "method": None},
+            {"index": 5, "line": 4, "outcome": "pending", "method": None},
+        ],
+    }
     advice = fill_tools.shape(body, continuing=True)["advice"]
     (line,) = [a for a in advice if a.startswith("The job is ending")]
     print("MCP6-4 stopping:", line)

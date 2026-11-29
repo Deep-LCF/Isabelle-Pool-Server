@@ -25,9 +25,7 @@ MB = 1024**2
 
 
 def _snap(used_mb, limit_mb, **kw):
-    return mm.MemorySnapshot(
-        used_bytes=int(used_mb * MB), limit_bytes=int(limit_mb * MB), **kw
-    )
+    return mm.MemorySnapshot(used_bytes=int(used_mb * MB), limit_bytes=int(limit_mb * MB), **kw)
 
 
 def _monitor():
@@ -48,9 +46,7 @@ def test_can_admit_on_the_reading_and_external_pressure():
     assert m.can_admit(_snap(10000, 14336)) is True  # 69.8 %
     assert m.can_admit(_snap(12000, 14336)) is True  # 83.7 %
     assert m.can_admit(_snap(12300, 14336)) is False  # 85.8 %
-    assert (
-        m.can_admit(_snap(1000, 14336, host_available_bytes=100 * MB)) is False
-    )  # host short
+    assert m.can_admit(_snap(1000, 14336, host_available_bytes=100 * MB)) is False  # host short
     assert m.can_admit(_snap(0, 0)) is True  # no limit known
 
 
@@ -70,6 +66,7 @@ def _manager(snap, enabled=True):
 
 class _S:
     prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
+
     def __init__(self, rss_mb=None, leased=False, in_use=False):
         self.session_id = uuid.uuid4()
         self.rss_bytes = None if rss_mb is None else int(rss_mb * MB)
@@ -100,6 +97,7 @@ def test_the_relief_closes_the_largest_unleased_first():
     for s in (small, big, leased_big, busy, unknown):
         sm._lru[s.session_id] = s
     from server.app.memory import memory_plan  # noqa: PLC0415  (the relief's order)
+
     # the largest first (no size reads 0); leased / busy are never candidates
     idle, _excess = memory_plan._idle_in_order(sm)  # pylint: disable=protected-access
     order = [sid for sid, _m in idle]
@@ -139,9 +137,7 @@ def _cgroup(tmp_path, monkeypatch, used_mb, limit_mb, host_available_mb):
     monkeypatch.setattr(procfs, "MEMINFO", str(tmp_path / "meminfo"))
 
 
-def test_external_pressure_flagged_when_host_is_short_but_container_is_not(
-    tmp_path, monkeypatch
-):
+def test_external_pressure_flagged_when_host_is_short_but_container_is_not(tmp_path, monkeypatch):
     _cgroup(tmp_path, monkeypatch, used_mb=4000, limit_mb=14336, host_available_mb=100)
     m = _monitor()
     snap = m.read()
@@ -215,9 +211,7 @@ class _Evictable(_S):
 
 
 def test_plain_relief_still_stops_at_plain_rule(tmp_path, monkeypatch):
-    cg = _FakeCgroup(
-        tmp_path, monkeypatch, used_mb=13000, limit_mb=14336
-    )  # 90.7 %: refuses
+    cg = _FakeCgroup(tmp_path, monkeypatch, used_mb=13000, limit_mb=14336)  # 90.7 %: refuses
     sm = SessionManager()
     sm.memory = _monitor()
     a, b = _Evictable(cg, 300), _Evictable(cg, 2000)

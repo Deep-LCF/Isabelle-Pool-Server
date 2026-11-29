@@ -37,6 +37,7 @@ from tests.fakes.prover import prover_of
 # (G36), a Java error keeps only Isabelle's line (G25), and every step, chunk and document outcome
 # has its state and retry (outcomes.py).
 
+
 def _mgr() -> Any:
     return SessionManager()
 
@@ -58,7 +59,9 @@ def test_g22_the_record_is_bounded() -> None:
     ids = [uuid.uuid4() for _ in range(5)]
     for sid in ids:
         m.note_ended(sid, "x")
-    assert type(m.missing(ids[0])) is SessionNotFound and isinstance(m.missing(ids[-1]), SessionGone)  # pylint: disable=unidiomatic-typecheck
+    assert type(m.missing(ids[0])) is SessionNotFound and isinstance(
+        m.missing(ids[-1]), SessionGone
+    )  # pylint: disable=unidiomatic-typecheck
 
 
 def test_g27_a_bad_session_id_is_a_404() -> None:
@@ -85,14 +88,21 @@ def test_g23_g24_a_creation_failure_says_nothing_was_created() -> None:
 # ``test_r6_fillend.py::test_t10_…``) with its assertions inverted: lease A's release and lease B's
 # acquire land between the reaper's judgment and its close (the order a queued close thread sees).
 
+
 def test_c4_fillend6_5_t9_inverted_a_gateway_restarts_404_carries_the_job_for_its_lease() -> None:
     """The reviewer's T9 inverted: a gateway restart ends every session; the holder's 404 carries
     its fill job's last state (no final check ran: ``session_lost``), and only the holder's."""
     sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
 
     async def go() -> Any:
-        job = sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
-                            max_total_s=60, provers="")
+        job = sm.fill.start_fill(
+            sess,
+            text=tfr.TEXT,
+            commands=tfr.REPORT["commands"],
+            timeout_s=5,
+            max_total_s=60,
+            provers="",
+        )
         await asyncio.sleep(0.05)
         sm.gateway = None
         sm.gateway_life.recover_locked()  # pylint: disable=protected-access
@@ -111,6 +121,7 @@ def test_c4_fillend6_5_t9_inverted_a_gateway_restarts_404_carries_the_job_for_it
 # (G18); a lost session ends the job as an error, not as a cancellation, and says whose session
 # it was (G19); every fill row has a reason (G30); a document load whose reset fails discards the
 # session and says so (G21).
+
 
 class _Mgr(SessionManager):
     """The pool, whose fill job registry is this fake (``fill_status``, ``cancel_job_nowait``,
@@ -135,8 +146,13 @@ class _Mgr(SessionManager):
 def test_g18_a_discarded_session_s_404_carries_its_fill_job() -> None:
     sid = uuid.uuid4()
     mgr = _Mgr({"status": "running", "results": [{"outcome": "proved"}], "patched_text": "by simp"})
-    held = SimpleNamespace(close=lambda: None, ml_pid=1, lease_id="L", session_id=sid,
-                           prover_end_state=ProverEndState())
+    held = SimpleNamespace(
+        close=lambda: None,
+        ml_pid=1,
+        lease_id="L",
+        session_id=sid,
+        prover_end_state=ProverEndState(),
+    )
     held.prover = prover_of(held)  # its prover's memory (tests/fakes/prover.py)
     mgr._lru[sid] = held  # pylint: disable=protected-access
     assert mgr.discard_dead(sid, "prover_died") is True

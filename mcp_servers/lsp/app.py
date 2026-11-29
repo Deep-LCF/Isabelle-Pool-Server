@@ -15,6 +15,7 @@ job's text, not the file, and the read answers ``fill_in_flight``.
 POSITIONS: all lines/columns are 1-based; columns are UTF-16 units (LSP
 convention, same as editors and the server's report ranges).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -50,8 +51,10 @@ from .server import (  # noqa: F401
 # ------------------------------------------------------------------ lifecycle
 
 
-LOST_FILE = ("The file's session was discarded (its prover died): the MCP dropped it, and your "
-             "next call on the file opens the file on a new session and loads it.")
+LOST_FILE = (
+    "The file's session was discarded (its prover died): the MCP dropped it, and your "
+    "next call on the file opens the file on a new session and loads it."
+)
 #: The fields of the server's load answer (``PUT …/document``) the tools leave out; every other
 #: field the server sets reaches the agent, as an HTTP intermediary forwards what it does not
 #: recognise (RFC 9110 §5.1; the fill tools' ``fill_advice.HIDDEN`` is the same rule). ``report``:
@@ -79,8 +82,10 @@ def _verdict(load: Dict[str, Any], lost: str = LOST_FILE) -> Dict[str, Any]:
 
 @tool()
 async def isabelle_open(
-    file_path: str, task_group: Optional[str] = None,
-    heap_session: Optional[str] = None, label: Optional[str] = None,
+    file_path: str,
+    task_group: Optional[str] = None,
+    heap_session: Optional[str] = None,
+    label: Optional[str] = None,
     ctx: Optional[Context] = None,
 ) -> str:
     """Bind a .thy file to a proof session (auto-created on first tool use with
@@ -106,14 +111,18 @@ async def isabelle_open(
         **_verdict(binding.last_load),
     }
     if heap_session is not None and heap_session != binding.heap_session:  # not silent
-        out["note"] = (f"the file was already open on heap {binding.heap_session!r}, so "
-                       f"{heap_session!r} was not used: isabelle_close it first to rebind")
+        out["note"] = (
+            f"the file was already open on heap {binding.heap_session!r}, so "
+            f"{heap_session!r} was not used: isabelle_close it first to rebind"
+        )
     return _j(out)
 
 
 @tool()
 async def isabelle_close(
-    file_path: str, destroy: bool = False, ctx: Optional[Context] = None,
+    file_path: str,
+    destroy: bool = False,
+    ctx: Optional[Context] = None,
 ) -> str:
     """Release the file's session and unbind. With destroy=true (or the
     ISABELLE_MCP_LSP_CLOSE_DESTROYS env), the session is torn down immediately
@@ -133,22 +142,31 @@ async def isabelle_sync(file_path: str, ctx: Optional[Context] = None) -> str:
     binding = await pool.get_binding(file_path, ctx=ctx)
     reloaded = await pool.sync(binding)
     rep = binding.last_report or {}
-    return _j({
-        "synced": reloaded,
-        "success": binding.last_load.get("success", rep.get("success")),
-        "proof_open": rep.get("proof_open"),
-        "error": rep.get("error"),
-        **_verdict(binding.last_load),
-        "stuck_line": rep.get("timed_out") and rep.get("commands") and
-            next((c.get("line") for c in rep.get("commands", []) if c.get("status") == "running"), None),
-    })
+    return _j(
+        {
+            "synced": reloaded,
+            "success": binding.last_load.get("success", rep.get("success")),
+            "proof_open": rep.get("proof_open"),
+            "error": rep.get("error"),
+            **_verdict(binding.last_load),
+            "stuck_line": rep.get("timed_out")
+            and rep.get("commands")
+            and next(
+                (c.get("line") for c in rep.get("commands", []) if c.get("status") == "running"),
+                None,
+            ),
+        }
+    )
 
 
 # ------------------------------------------------------------- read-only tools
 
+
 @synced_tool()
 async def isabelle_diagnostic_messages(
-    file_path: str, severity: Optional[str] = None, ctx: Optional[Context] = None,
+    file_path: str,
+    severity: Optional[str] = None,
+    ctx: Optional[Context] = None,
 ) -> str:
     """Per-command diagnostics of the file as the prover sees it: for every
     command with an error/warning message — its line, column range, kind,
@@ -166,17 +184,19 @@ async def isabelle_diagnostic_messages(
             sev = msg.get("sev")
             if severity and sev != severity:
                 continue
-            out.append({
-                "line": cmd.get("line"),
-                "node_line": cmd.get("node_line"),
-                "col": start.get("col"),
-                "end_line": end.get("line"),
-                "end_col": end.get("col"),
-                "kind": cmd.get("kind"),
-                "status": cmd.get("status"),
-                "severity": sev,
-                "text": msg.get("text"),
-            })
+            out.append(
+                {
+                    "line": cmd.get("line"),
+                    "node_line": cmd.get("node_line"),
+                    "col": start.get("col"),
+                    "end_line": end.get("line"),
+                    "end_col": end.get("col"),
+                    "kind": cmd.get("kind"),
+                    "status": cmd.get("status"),
+                    "severity": sev,
+                    "text": msg.get("text"),
+                }
+            )
     result: Dict[str, Any] = {
         "messages": out,
         "success": binding.last_load.get("success", rep.get("success")),
@@ -193,36 +213,41 @@ async def isabelle_diagnostic_messages(
 async def isabelle_goal(file_path: str, line: int, ctx: Optional[Context] = None) -> str:
     """Goal state before/after the command containing `line`:
     {found, command, goals_before, goals_after}. The right call before writing
-    the next proof step. """
+    the next proof step."""
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.read(
-        binding, lambda c, sid: c.goals_at_line(sid, line, lease_id=binding.lease_id)))
+    return _j(
+        await pool.read(
+            binding, lambda c, sid: c.goals_at_line(sid, line, lease_id=binding.lease_id)
+        )
+    )
 
 
 @synced_tool()
 async def isabelle_command_at_line(file_path: str, line: int, ctx: Optional[Context] = None) -> str:
     """The command containing `line`: {found, kind, source, range} — jEdit cursor
-    semantics (comment/blank lines map to the preceding command). """
+    semantics (comment/blank lines map to the preceding command)."""
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.read(
-        binding, lambda c, sid: c.command_at_line(sid, line, lease_id=binding.lease_id)))
+    return _j(
+        await pool.read(
+            binding, lambda c, sid: c.command_at_line(sid, line, lease_id=binding.lease_id)
+        )
+    )
 
 
 @synced_tool()
 async def isabelle_proof_state(file_path: str, ctx: Optional[Context] = None) -> str:
-    """Tip proof state of the synced file: subgoals, proof_finished, pending_qed.
-    """
+    """Tip proof state of the synced file: subgoals, proof_finished, pending_qed."""
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.read(
-        binding, lambda c, sid: c.get_proof_state(sid, lease_id=binding.lease_id)))
+    return _j(
+        await pool.read(binding, lambda c, sid: c.get_proof_state(sid, lease_id=binding.lease_id))
+    )
 
 
 @synced_tool()
 async def isabelle_source(file_path: str, ctx: Optional[Context] = None) -> str:
-    """The theory source as the prover sees it (post-sync). """
+    """The theory source as the prover sees it (post-sync)."""
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.read(
-        binding, lambda c, sid: c.get_source(sid, lease_id=binding.lease_id)))
+    return _j(await pool.read(binding, lambda c, sid: c.get_source(sid, lease_id=binding.lease_id)))
 
 
 @synced_tool()
@@ -239,47 +264,67 @@ async def isabelle_query(file_path: str, command: str, ctx: Optional[Context] = 
     inserted, read and removed again.
     """
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(timeout_advice(await pool.read(
-        binding, lambda c, sid: c.diagnostic(sid, command, lease_id=binding.lease_id)),
-        TOOLS.memory_status))
+    return _j(
+        timeout_advice(
+            await pool.read(
+                binding, lambda c, sid: c.diagnostic(sid, command, lease_id=binding.lease_id)
+            ),
+            TOOLS.memory_status,
+        )
+    )
 
 
 @synced_tool()
 async def isabelle_local_facts(file_path: str, ctx: Optional[Context] = None) -> str:
     """Isabelle's `theorems` print at the file tip, as one block: in a proof the
     local facts under "local facts:", outside a proof the theorems the last
-    command added under "theorems:". """
+    command added under "theorems:"."""
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.read(
-        binding, lambda c, sid: c.get_local_facts(sid, lease_id=binding.lease_id)))
+    return _j(
+        await pool.read(binding, lambda c, sid: c.get_local_facts(sid, lease_id=binding.lease_id))
+    )
 
 
 @synced_tool()
 async def isabelle_global_facts(
-    file_path: str, limit: int = 100, ctx: Optional[Context] = None,
+    file_path: str,
+    limit: int = 100,
+    ctx: Optional[Context] = None,
 ) -> str:
     """Theory-level facts visible at the file tip, sorted by name, capped at
-    `limit`. """
+    `limit`."""
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.read(
-        binding, lambda c, sid: c.get_global_facts(sid, limit=limit, lease_id=binding.lease_id)))
+    return _j(
+        await pool.read(
+            binding, lambda c, sid: c.get_global_facts(sid, limit=limit, lease_id=binding.lease_id)
+        )
+    )
 
 
 @synced_tool()
 async def isabelle_hover_info(
-    file_path: str, line: int, column: int, ctx: Optional[Context] = None,
+    file_path: str,
+    line: int,
+    column: int,
+    ctx: Optional[Context] = None,
 ) -> str:
     """Hover info for the symbol at (line, column): entity kind + type/statement,
     e.g. `constant "List.list.hd" :: nat list ⇒ nat`, `fact "My.thy.lemma"`,
-    `command "lemma"`. {found, range, contents}. """
+    `command "lemma"`. {found, range, contents}."""
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.read(
-        binding, lambda c, sid: c.hover_at(sid, line, column, lease_id=binding.lease_id)))
+    return _j(
+        await pool.read(
+            binding, lambda c, sid: c.hover_at(sid, line, column, lease_id=binding.lease_id)
+        )
+    )
 
 
 @synced_tool()
 async def isabelle_definition(
-    file_path: str, line: int, column: int, ctx: Optional[Context] = None,
+    file_path: str,
+    line: int,
+    column: int,
+    ctx: Optional[Context] = None,
 ) -> str:
     """Go-to-definition for the symbol at (line, column). Targets are file
     positions (kind=file) for heap/distribution entities — the file may live in
@@ -287,13 +332,19 @@ async def isabelle_definition(
     in-node line ranges (kind=node) for entities defined in this file.
     """
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.read(
-        binding, lambda c, sid: c.definition_at(sid, line, column, lease_id=binding.lease_id)))
+    return _j(
+        await pool.read(
+            binding, lambda c, sid: c.definition_at(sid, line, column, lease_id=binding.lease_id)
+        )
+    )
 
 
 @synced_tool()
 async def isabelle_sledgehammer(
-    file_path: str, line: Optional[int] = None, subgoal: int = 1, timeout_s: int = 30,
+    file_path: str,
+    line: Optional[int] = None,
+    subgoal: int = 1,
+    timeout_s: int = 30,
     ctx: Optional[Context] = None,
 ) -> str:
     """Sledgehammer the open goal — at the file tip (no `line`) or at a specific
@@ -312,35 +363,58 @@ async def isabelle_sledgehammer(
     """
     binding, _ = await _bound_synced(file_path, ctx)
     if line is None:
-        return _j(timeout_advice(sledgehammer_answer(await pool.read(
-            binding, lambda c, sid: c.sledgehammer(sid, timeout_s=timeout_s, lease_id=binding.lease_id))),
-            TOOLS.memory_status))
-    return _j(sledgehammer_answer(await pool.read(
-        binding,
-        lambda c, sid: c.sledgehammer_at(sid, line, subgoal=subgoal, timeout_s=timeout_s,
-                                         lease_id=binding.lease_id))))
+        return _j(
+            timeout_advice(
+                sledgehammer_answer(
+                    await pool.read(
+                        binding,
+                        lambda c, sid: c.sledgehammer(
+                            sid, timeout_s=timeout_s, lease_id=binding.lease_id
+                        ),
+                    )
+                ),
+                TOOLS.memory_status,
+            )
+        )
+    return _j(
+        sledgehammer_answer(
+            await pool.read(
+                binding,
+                lambda c, sid: c.sledgehammer_at(
+                    sid, line, subgoal=subgoal, timeout_s=timeout_s, lease_id=binding.lease_id
+                ),
+            )
+        )
+    )
 
 
 # ------------------------------------------------------- checkpoints / history
 
+
 @synced_tool()
 async def isabelle_checkpoint(file_path: str, ctx: Optional[Context] = None) -> str:
     """Save a checkpoint of the file session's proof state; returns
-    {checkpoint_id, timestamp}. """
+    {checkpoint_id, timestamp}."""
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.read(
-        binding, lambda c, sid: c.save_checkpoint(sid, lease_id=binding.lease_id)))
+    return _j(
+        await pool.read(binding, lambda c, sid: c.save_checkpoint(sid, lease_id=binding.lease_id))
+    )
 
 
 @tool()
 async def isabelle_restore(
-    file_path: str, checkpoint_id: int, ctx: Optional[Context] = None,
+    file_path: str,
+    checkpoint_id: int,
+    ctx: Optional[Context] = None,
 ) -> str:
-    """Restore a previously saved checkpoint on the file session. """
+    """Restore a previously saved checkpoint on the file session."""
     binding = await pool.get_binding(file_path, ctx=ctx)
-    return _j(await pool.call(
-        binding,
-        lambda c, sid: c.restore_checkpoint(sid, checkpoint_id, lease_id=binding.lease_id)))
+    return _j(
+        await pool.call(
+            binding,
+            lambda c, sid: c.restore_checkpoint(sid, checkpoint_id, lease_id=binding.lease_id),
+        )
+    )
 
 
 @tool()
@@ -351,8 +425,9 @@ async def isabelle_rollback(file_path: str, ctx: Optional[Context] = None) -> st
     """
     binding = await pool.get_binding(file_path, ctx=ctx)
     try:
-        return _j(await pool.call(
-            binding, lambda c, sid: c.rollback(sid, lease_id=binding.lease_id)))
+        return _j(
+            await pool.call(binding, lambda c, sid: c.rollback(sid, lease_id=binding.lease_id))
+        )
     except Exception as e:  # noqa: BLE001
         return _j({"success": False, "error": str(e)})
 
@@ -361,24 +436,30 @@ async def isabelle_rollback(file_path: str, ctx: Optional[Context] = None) -> st
 async def isabelle_history(file_path: str, ctx: Optional[Context] = None) -> str:
     """Command history of the file session (commands executed since creation)."""
     binding = await pool.get_binding(file_path, ctx=ctx)
-    return _j(await pool.read(
-        binding, lambda c, sid: c.get_history(sid, lease_id=binding.lease_id)))
+    return _j(
+        await pool.read(binding, lambda c, sid: c.get_history(sid, lease_id=binding.lease_id))
+    )
 
 
 @tool()
 async def isabelle_last_report(file_path: str, ctx: Optional[Context] = None) -> str:
     """The retained report of the most recent sync/verification of this file
-    (per-command status with ranges). """
+    (per-command status with ranges)."""
     binding = await pool.get_binding(file_path, ctx=ctx)
-    return _j(await pool.read(
-        binding, lambda c, sid: c.get_last_report(sid, lease_id=binding.lease_id)))
+    return _j(
+        await pool.read(binding, lambda c, sid: c.get_last_report(sid, lease_id=binding.lease_id))
+    )
 
 
 # ------------------------------------------------------------ scratch execution
 
+
 @synced_tool()
 async def isabelle_multi_attempt(
-    file_path: str, line: int, candidates: List[str], timeout: Optional[float] = None,
+    file_path: str,
+    line: int,
+    candidates: List[str],
+    timeout: Optional[float] = None,
     ctx: Optional[Context] = None,
 ) -> str:
     """Try several proof-step candidates at a position, each on an ISOLATED warm
@@ -405,7 +486,8 @@ async def isabelle_multi_attempt(
     c = await pool.client()
     imports, suggested = await header_fields(c, text)
     key = pool.scratch.scratch_key(
-        binding.task_group, binding.heap_session, imports, field_for(suggested))
+        binding.task_group, binding.heap_session, imports, field_for(suggested)
+    )
     budget = timeout or Config.ATTEMPT_TIMEOUT
     cap = max(1, min(Config.MAX_PARALLEL, len(candidates)))
     sem = asyncio.Semaphore(cap)
@@ -416,20 +498,26 @@ async def isabelle_multi_attempt(
                 # The bracket ALWAYS returns the scratch slot (also on cancellation)
                 # — see ScratchPool.scratch_session.
                 rep_result = await pool.scratch.with_scratch(
-                    key, lambda sid, lease: c.load_document(
-                        sid, prefix + candidate, report=True, timeout=budget, lease_id=lease))
+                    key,
+                    lambda sid, lease: c.load_document(
+                        sid, prefix + candidate, report=True, timeout=budget, lease_id=lease
+                    ),
+                )
                 rep = rep_result.get("report") or {}
                 bad = []
                 for cmd in rep.get("commands", []) or []:
                     if cmd.get("status") in ("failed", "running"):
                         msgs = "; ".join(
-                            (m.get("text", "") or "")[:200] for m in (cmd.get("messages") or []))
-                        bad.append({
-                            "candidate_line": (cmd.get("line") or 0) - (line - 1),
-                            "kind": cmd.get("kind"),
-                            "status": cmd.get("status"),
-                            "messages": msgs,
-                        })
+                            (m.get("text", "") or "")[:200] for m in (cmd.get("messages") or [])
+                        )
+                        bad.append(
+                            {
+                                "candidate_line": (cmd.get("line") or 0) - (line - 1),
+                                "kind": cmd.get("kind"),
+                                "status": cmd.get("status"),
+                                "messages": msgs,
+                            }
+                        )
                 return {  # the load's own verdict first: a strict refusal has a clean report
                     "candidate": candidate,
                     "success": rep_result.get("success", rep.get("success")),
@@ -449,7 +537,10 @@ async def isabelle_multi_attempt(
                 return {
                     "candidate": candidate,
                     **translate_http_error(
-                        e, pool.registry, pool.conn_key(ctx), tools=SCRATCH_TOOLS,
+                        e,
+                        pool.registry,
+                        pool.conn_key(ctx),
+                        tools=SCRATCH_TOOLS,
                         idle_s=Config.ADVICE_IDLE_S,
                     ),
                 }
@@ -462,8 +553,10 @@ async def isabelle_multi_attempt(
 
 @tool()
 async def isabelle_run_code(
-    chunk: str, imports: Optional[List[str]] = None,
-    task_group: Optional[str] = None, heap_session: Optional[str] = None,
+    chunk: str,
+    imports: Optional[List[str]] = None,
+    task_group: Optional[str] = None,
+    heap_session: Optional[str] = None,
     timeout: Optional[float] = None,
     ctx: Optional[Context] = None,
 ) -> str:
@@ -487,29 +580,49 @@ async def isabelle_run_code(
     try:
         # The bracket ALWAYS returns the scratch slot (also on cancellation).
         if chunk.lstrip().startswith("theory"):
-            result = await pool.scratch.with_scratch(key, lambda sid, lease: c.load_document(
-                sid, chunk, report=True, timeout=budget, lease_id=lease))
+            result = await pool.scratch.with_scratch(
+                key,
+                lambda sid, lease: c.load_document(
+                    sid, chunk, report=True, timeout=budget, lease_id=lease
+                ),
+            )
         else:
-            result = await pool.scratch.with_scratch(key, lambda sid, lease: c.load_document(
-                sid, chunk, thy_name="Scratch", imports=imports or ["Main"],
-                report=True, timeout=budget, lease_id=lease))
+            result = await pool.scratch.with_scratch(
+                key,
+                lambda sid, lease: c.load_document(
+                    sid,
+                    chunk,
+                    thy_name="Scratch",
+                    imports=imports or ["Main"],
+                    report=True,
+                    timeout=budget,
+                    lease_id=lease,
+                ),
+            )
         rep = result.get("report") or {}
         bad = [
-            {"line": cmd.get("line"), "kind": cmd.get("kind"), "status": cmd.get("status"),
-             "messages": "; ".join((m.get("text", "") or "")[:200]
-                                   for m in (cmd.get("messages") or []))}
+            {
+                "line": cmd.get("line"),
+                "kind": cmd.get("kind"),
+                "status": cmd.get("status"),
+                "messages": "; ".join(
+                    (m.get("text", "") or "")[:200] for m in (cmd.get("messages") or [])
+                ),
+            }
             for cmd in rep.get("commands", []) or []
             if cmd.get("status") in ("failed", "running")
         ]
-        return _j({
-            "success": result.get("success"),
-            "output": result.get("output"),
-            "error": result.get("error"),
-            "proof_open": rep.get("proof_open"),
-            "used_sorry": rep.get("used_sorry"),
-            "failed": bad,
-            **_verdict(result, SCRATCH_DISCARDED),  # the contract's words
-        })
+        return _j(
+            {
+                "success": result.get("success"),
+                "output": result.get("output"),
+                "error": result.get("error"),
+                "proof_open": rep.get("proof_open"),
+                "used_sorry": rep.get("used_sorry"),
+                "failed": bad,
+                **_verdict(result, SCRATCH_DISCARDED),  # the contract's words
+            }
+        )
     except httpx.HTTPStatusError as e:  # advice on the caller's own sessions (see multi_attempt)
         if is_not_found(e):  # the warm session was gone: not repeated
             return _j({"success": False, **scratch_gone(e, SCRATCH_TOOLS)})
@@ -517,7 +630,10 @@ async def isabelle_run_code(
             {
                 "success": False,
                 **translate_http_error(
-                    e, pool.registry, pool.conn_key(ctx), tools=SCRATCH_TOOLS,
+                    e,
+                    pool.registry,
+                    pool.conn_key(ctx),
+                    tools=SCRATCH_TOOLS,
                     idle_s=Config.ADVICE_IDLE_S,
                 ),
             }
@@ -531,7 +647,9 @@ async def isabelle_run_code(
 
 @tool()
 async def isabelle_build_heap(
-    task_group: str, project: str, session_name: Optional[str] = None,
+    task_group: str,
+    project: str,
+    session_name: Optional[str] = None,
     ctx: Optional[Context] = None,
 ) -> str:
     """Build (or rebuild) the verified heap for a project dir (its top-level
@@ -544,8 +662,11 @@ async def isabelle_build_heap(
     except httpx.HTTPStatusError as e:
         if e.response is not None and (e.response.status_code == 503 or _has_contract(e)):
             # memory 503, 409 heap_busy (with its memory_scope): their contract
-            return _j(translate_http_error(e, pool.registry, pool.conn_key(ctx), tools=TOOLS,
-                                           idle_s=Config.ADVICE_IDLE_S))
+            return _j(
+                translate_http_error(
+                    e, pool.registry, pool.conn_key(ctx), tools=TOOLS, idle_s=Config.ADVICE_IDLE_S
+                )
+            )
         return _j(_heap_error(e))
     except Exception as e:  # noqa: BLE001
         return _j(_heap_error(e))
@@ -572,7 +693,9 @@ def _heap_error(e: Exception) -> Dict[str, Any]:
 
 @tool()
 async def isabelle_heap_status(
-    task_group: Optional[str] = None, project: Optional[str] = None, ctx: Optional[Context] = None,
+    task_group: Optional[str] = None,
+    project: Optional[str] = None,
+    ctx: Optional[Context] = None,
 ) -> str:
     """Heap status. With project (+task_group): the full manifest (theory
     files with sha256/mtime, ROOT text, fingerprint, status, build log tail).

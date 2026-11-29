@@ -5,6 +5,7 @@ auto-managed and isolated per MCP connection (see pool.py). Parallelism is expos
 levels: intra-proof via `verify_chunk` (parallel_proofs=2) and inter-session via
 `verify_batch` (concurrent fan-out across the pool in one call).
 """
+
 from __future__ import annotations
 
 import json
@@ -17,8 +18,12 @@ from client.async_client import PoolAsyncClient
 
 from ..common import is_discarded, is_lost, make_guard
 from ..common.connections import release_on_end, run_stdio
-from ..common.memory_advice import (memory_status_answer, timeout_advice, timeout_line,
-                                    translate_http_error)
+from ..common.memory_advice import (
+    memory_status_answer,
+    timeout_advice,
+    timeout_line,
+    translate_http_error,
+)
 from ..common.memory_facts import PROVER_END_FIELDS, prover_end_lines
 from ..common.proof_search import sledgehammer_answer
 from .config import TOOLS, Config
@@ -76,8 +81,10 @@ def _seen(ctx: Optional[Context], cur: Any, body: Any) -> Any:
     return body
 
 
-DISCARDED_LINE = ("  NOTE: the session was discarded (its prover died): the MCP dropped this theory; "
-                  "call enter_theory(name, imports) to start again.")
+DISCARDED_LINE = (
+    "  NOTE: the session was discarded (its prover died): the MCP dropped this theory; "
+    "call enter_theory(name, imports) to start again."
+)
 
 
 def _failure_lines(report: Dict[str, Any]) -> List[str]:
@@ -86,9 +93,19 @@ def _failure_lines(report: Dict[str, Any]) -> List[str]:
     lines = []
     if report.get("error"):
         lines.append(f"  ERROR: {report['error']}")
-    meta = [f"{k}={report[k]}" for k in ("error_kind", "state", "retry", "memory_state", "heap_mb",
-                                         "probe_age_s", *PROVER_END_FIELDS)
-            if report.get(k) is not None]
+    meta = [
+        f"{k}={report[k]}"
+        for k in (
+            "error_kind",
+            "state",
+            "retry",
+            "memory_state",
+            "heap_mb",
+            "probe_age_s",
+            *PROVER_END_FIELDS,
+        )
+        if report.get(k) is not None
+    ]
     if meta:
         lines.append("  " + " ".join(meta))
     lines += [f"  NOTE: {line}" for line in prover_end_lines(report)]  # a dead prover's fields
@@ -100,9 +117,13 @@ def _failure_lines(report: Dict[str, Any]) -> List[str]:
     if report.get("state") == "discarded":
         lines.append(DISCARDED_LINE)
     for row in report.get("failed_proofs") or []:
-        lines.append(f"  FAILED PROOF: fact `{row.get('fact')}` rests on a proof that failed ({row.get('error')})")
+        lines.append(
+            f"  FAILED PROOF: fact `{row.get('fact')}` rests on a proof that failed ({row.get('error')})"
+        )
     for row in report.get("oracles") or []:
-        lines.append(f"  ORACLE: fact `{row.get('fact')}` rests on {', '.join(row.get('oracles') or [])}")
+        lines.append(
+            f"  ORACLE: fact `{row.get('fact')}` rests on {', '.join(row.get('oracles') or [])}"
+        )
     return lines
 
 
@@ -130,17 +151,23 @@ def _render_chunk(report: Dict[str, Any], detail: bool) -> str:
     if report.get("success") and pending_qed:
         # Goal discharged but the proof block still awaits its closing `qed` —
         # batch builds reject this state with "Goal present in this block".
-        lines.append("  NOTE: goal discharged but the proof block is NOT closed — "
-                     "submit a bare `qed` chunk to finish (do NOT start new proof work).")
+        lines.append(
+            "  NOTE: goal discharged but the proof block is NOT closed — "
+            "submit a bare `qed` chunk to finish (do NOT start new proof work)."
+        )
     elif report.get("success") and proof_open:
         # No command errored, but the proof is still OPEN (e.g. `using assms`/trailing `have`
         # with no `qed`): the theorem is NOT proved. Warn so the agent closes/rolls back the
         # goal before declaring a new theorem (else: "Bad context for command ...").
-        lines.append("  NOTE: proof is still OPEN (theorem NOT proved). Close it (qed / "
-                     "terminal method) or rollback before a new theorem/lemma.")
+        lines.append(
+            "  NOTE: proof is still OPEN (theorem NOT proved). Close it (qed / "
+            "terminal method) or rollback before a new theorem/lemma."
+        )
     if used_sorry:
-        lines.append("  NOTE: the chunk uses sorry/oops, or a fact it relies on rests on sorry or on a "
-                     "failed proof — the theorem is NOT actually proved.")
+        lines.append(
+            "  NOTE: the chunk uses sorry/oops, or a fact it relies on rests on sorry or on a "
+            "failed proof — the theorem is NOT actually proved."
+        )
     lines.append("  [call with detail=True for the full per-command table]")
     return "\n".join(lines)
 
@@ -150,7 +177,10 @@ def _render_chunk(report: Dict[str, Any], detail: bool) -> str:
 
 @tool()
 async def enter_theory(
-    name: str, ctx: Context, imports: Optional[List[str]] = None, field: str = "HOL",
+    name: str,
+    ctx: Context,
+    imports: Optional[List[str]] = None,
+    field: str = "HOL",
 ) -> str:
     """Start (or restart) a proof session for this connection in theory `name`.
 
@@ -169,11 +199,15 @@ async def enter_theory(
     """
     imps = imports or ["Main"]
     cur = await pool.open_theory(ctx, name, imps, field)
-    return f"entered theory '{name}' (imports {imps}, field {field}); session bound to this connection"
+    return (
+        f"entered theory '{name}' (imports {imps}, field {field}); session bound to this connection"
+    )
 
 
 @tool()
-async def verify_chunk(text: str, ctx: Context, timeout: float = Config.CHUNK_TIMEOUT, detail: bool = False) -> str:
+async def verify_chunk(
+    text: str, ctx: Context, timeout: float = Config.CHUNK_TIMEOUT, detail: bool = False
+) -> str:
     """Submit Isar text — one command or a whole proof — and verify it in one call under a
     SINGLE wall budget. This is the only execution tool (it subsumes single-stepping).
 
@@ -210,8 +244,9 @@ async def verify_chunk(text: str, ctx: Context, timeout: float = Config.CHUNK_TI
     """
     c = await pool.client()
     cur = pool.require_current(ctx)
-    report = _seen(ctx, cur, await c.verify_chunk(cur.session_id, text, timeout=timeout,
-                                             lease_id=cur.lease_id))
+    report = _seen(
+        ctx, cur, await c.verify_chunk(cur.session_id, text, timeout=timeout, lease_id=cur.lease_id)
+    )
     return _render_chunk(report, detail)
 
 
@@ -222,8 +257,9 @@ async def proof_state(ctx: Context) -> str:
     (or before sledgehammer)."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(_seen(ctx, cur, await c.get_proof_state(cur.session_id, lease_id=cur.lease_id)),
-                      default=str)
+    return json.dumps(
+        _seen(ctx, cur, await c.get_proof_state(cur.session_id, lease_id=cur.lease_id)), default=str
+    )
 
 
 @tool()
@@ -231,8 +267,9 @@ async def source(ctx: Context) -> str:
     """Current theory source as the prover sees it."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(_seen(ctx, cur, await c.get_source(cur.session_id, lease_id=cur.lease_id)),
-                      default=str)
+    return json.dumps(
+        _seen(ctx, cur, await c.get_source(cur.session_id, lease_id=cur.lease_id)), default=str
+    )
 
 
 @tool()
@@ -257,8 +294,13 @@ async def diagnostic(command: str, ctx: Context) -> str:
     """
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(timeout_advice(_seen(ctx, cur, await c.diagnostic(
-        cur.session_id, command, lease_id=cur.lease_id)), TOOLS.memory_status), default=str)
+    return json.dumps(
+        timeout_advice(
+            _seen(ctx, cur, await c.diagnostic(cur.session_id, command, lease_id=cur.lease_id)),
+            TOOLS.memory_status,
+        ),
+        default=str,
+    )
 
 
 @tool()
@@ -280,9 +322,21 @@ async def sledgehammer(ctx: Context, timeout_s: int = 30) -> str:
     names first."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(timeout_advice(sledgehammer_answer(_seen(ctx, cur, await c.sledgehammer(
-        cur.session_id, timeout_s=timeout_s, lease_id=cur.lease_id))), TOOLS.memory_status),
-        default=str)
+    return json.dumps(
+        timeout_advice(
+            sledgehammer_answer(
+                _seen(
+                    ctx,
+                    cur,
+                    await c.sledgehammer(
+                        cur.session_id, timeout_s=timeout_s, lease_id=cur.lease_id
+                    ),
+                )
+            ),
+            TOOLS.memory_status,
+        ),
+        default=str,
+    )
 
 
 @tool()
@@ -290,8 +344,9 @@ async def checkpoint(ctx: Context) -> str:
     """Save a checkpoint of the current proof state; returns {checkpoint_id, timestamp}."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(_seen(ctx, cur, await c.save_checkpoint(cur.session_id, lease_id=cur.lease_id)),
-                      default=str)
+    return json.dumps(
+        _seen(ctx, cur, await c.save_checkpoint(cur.session_id, lease_id=cur.lease_id)), default=str
+    )
 
 
 @tool()
@@ -299,8 +354,14 @@ async def restore(checkpoint_id: int, ctx: Context) -> str:
     """Restore a previously saved checkpoint."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(_seen(ctx, cur, await c.restore_checkpoint(cur.session_id, checkpoint_id,
-                                                         lease_id=cur.lease_id)), default=str)
+    return json.dumps(
+        _seen(
+            ctx,
+            cur,
+            await c.restore_checkpoint(cur.session_id, checkpoint_id, lease_id=cur.lease_id),
+        ),
+        default=str,
+    )
 
 
 @tool()
@@ -314,13 +375,22 @@ async def rollback(ctx: Context) -> str:
     c = await pool.client()
     cur = pool.require_current(ctx)
     try:
-        return json.dumps(_seen(ctx, cur, await c.rollback(cur.session_id, lease_id=cur.lease_id)),
-                          default=str)
-    except httpx.HTTPStatusError as e:  # the server's why/state/retry, not "Client error 409 for url"
+        return json.dumps(
+            _seen(ctx, cur, await c.rollback(cur.session_id, lease_id=cur.lease_id)), default=str
+        )
+    except (
+        httpx.HTTPStatusError
+    ) as e:  # the server's why/state/retry, not "Client error 409 for url"
         if is_lost(e):  # that session is gone: dropped, as the guard drops it
             pool.lose_current(pool.conn_key(ctx), cur.session_id)
-        return json.dumps({"success": False, **translate_http_error(
-            e, pool.registry, pool.conn_key(ctx), tools=TOOLS, idle_s=Config.ADVICE_IDLE_S)})
+        return json.dumps(
+            {
+                "success": False,
+                **translate_http_error(
+                    e, pool.registry, pool.conn_key(ctx), tools=TOOLS, idle_s=Config.ADVICE_IDLE_S
+                ),
+            }
+        )
 
 
 @tool()
@@ -333,8 +403,10 @@ async def close_theory(ctx: Context) -> str:
 
 @tool()
 async def verify_batch(
-    items: List[Dict[str, Any]], ctx: Context,
-    max_parallel: int = Config.MAX_PARALLEL, timeout: float = Config.CHUNK_TIMEOUT,
+    items: List[Dict[str, Any]],
+    ctx: Context,
+    max_parallel: int = Config.MAX_PARALLEL,
+    timeout: float = Config.CHUNK_TIMEOUT,
 ) -> str:
     """Verify MANY independent proof chunks CONCURRENTLY in one call.
 
@@ -342,9 +414,7 @@ async def verify_batch(
     across the server's session pool (bounded by max_parallel) — this is how a sequential
     agent exploits the server's inter-session parallelism. Returns a per-item summary.
     """
-    results = await pool.verify_batch(
-        items, max_parallel, timeout, owner=pool.conn_key(ctx)
-    )
+    results = await pool.verify_batch(items, max_parallel, timeout, owner=pool.conn_key(ctx))
     return json.dumps(results, default=str, indent=1)
 
 
@@ -389,11 +459,13 @@ async def memory_status(ctx: Context) -> str:
     facts = await c.memory_status()
     pool.registry.merge(facts.get("sessions") or [])
     owned = pool.registry.owned(owner)
-    return json.dumps(memory_status_answer(facts, owned, tools=TOOLS,
-                                           idle_s=Config.ADVICE_IDLE_S), default=str)
+    return json.dumps(
+        memory_status_answer(facts, owned, tools=TOOLS, idle_s=Config.ADVICE_IDLE_S), default=str
+    )
 
 
 # ----------------------------------------------------------------------- resources
+
 
 @mcp.resource("isabelle-pool-server://health")
 async def health() -> str:
@@ -410,6 +482,7 @@ async def sessions() -> str:
 
 
 # ------------------------------------------------------------------------- prompts
+
 
 @mcp.prompt()
 def prove_theorem(theorem: str, imports: str = "Main") -> str:

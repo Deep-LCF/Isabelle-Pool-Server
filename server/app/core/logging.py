@@ -24,7 +24,6 @@ def _parse_level(level_name: str) -> int:
     return getattr(logging, str(level_name).upper(), logging.INFO)
 
 
-
 def set_logging_context(**values: Any):
     current = dict(_CONTEXT.get())
     for key, value in values.items():
@@ -32,7 +31,6 @@ def set_logging_context(**values: Any):
             continue
         current[key] = str(value)
     return _CONTEXT.set(current)
-
 
 
 def reset_logging_context(token) -> None:
@@ -48,7 +46,6 @@ def logging_context(**values: Any) -> Iterator[None]:
         reset_logging_context(token)
 
 
-
 def _build_formatter() -> logging.Formatter:
     return logging.Formatter(
         fmt=(
@@ -58,7 +55,6 @@ def _build_formatter() -> logging.Formatter:
         ),
         datefmt="%Y-%m-%d %H:%M:%S",
     )
-
 
 
 def _configure_base_logger() -> logging.Logger:
@@ -96,7 +92,6 @@ def _configure_base_logger() -> logging.Logger:
     return base
 
 
-
 def _configure_root_fallback(base: logging.Logger) -> None:
     root = logging.getLogger()
     root.setLevel(max(logging.WARNING, base.level))
@@ -108,7 +103,6 @@ def _configure_root_fallback(base: logging.Logger) -> None:
         root.addHandler(handler)
     root.addFilter(_ContextFilter())
     root._configured_by_isabelle = True
-
 
 
 def _configure_external_loggers(base: logging.Logger) -> None:
@@ -127,13 +121,11 @@ def _configure_external_loggers(base: logging.Logger) -> None:
     py4j_logger.propagate = True
 
 
-
 def setup_logging() -> None:
     base = _configure_base_logger()
     _configure_root_fallback(base)
     _configure_external_loggers(base)
     logging.captureWarnings(True)
-
 
 
 def get_logger(module_name: str) -> logging.Logger:

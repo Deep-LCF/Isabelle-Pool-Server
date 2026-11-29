@@ -76,9 +76,19 @@ STEXT = 'lemma c: "C & D" sorry\n'
 SCMDS = [C(0, "lemma", 1), C(1, "sorry", 1, 18)]
 
 
-SPASS2 = {"success": False, "error": "Interrupt", "commands": [
-    C(0, "lemma", 1), C(1, "apply", 1, 18), C(2, "subgoal", 2), C(3, "sorry", 2, 9),
-    C(4, "subgoal", 3), C(5, "sorry", 3, 9), C(6, "done", 4)]}
+SPASS2 = {
+    "success": False,
+    "error": "Interrupt",
+    "commands": [
+        C(0, "lemma", 1),
+        C(1, "apply", 1, 18),
+        C(2, "subgoal", 2),
+        C(3, "sorry", 2, 9),
+        C(4, "subgoal", 3),
+        C(5, "sorry", 3, 9),
+        C(6, "done", 4),
+    ],
+}
 
 
 class _OomReload(_OomSess):
@@ -134,15 +144,18 @@ def _final_load_dies(monkeypatch: Any, via_discard: bool) -> Any:
     real hooks find it dead and discard (MCP5-4). (A hook that answered ``prover_died`` with no
     discard, the reviewer's FILL5-3b, no longer exists: the hooks raise the judged answer.)"""
     assert via_discard
-    sess = _OomSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans()},
-                    probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
-                    hammer=_hammer({2: "using a by simp"}))
+    sess = _OomSess(
+        {(0, "by simp"): _ans(), (2, "using a by simp"): _ans()},
+        probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
+        hammer=_hammer({2: "using a by simp"}),
+    )
     discards: List[str] = []
     order: List[str] = []
     if via_discard:
         real = memory_hooks.check_prover_dead
-        monkeypatch.setattr(memory_hooks, "check_prover_dead",
-                            lambda s: bool(getattr(s, "pass2", False)) or real(s))
+        monkeypatch.setattr(
+            memory_hooks, "check_prover_dead", lambda s: bool(getattr(s, "pass2", False)) or real(s)
+        )
         plain_lines = sess.prover.store_lines_since
 
         def lines(since: float) -> List[str]:
@@ -210,8 +223,9 @@ class _DyingSess(_OomSess):
 
 def _dies_in(monkeypatch: Any, where: str) -> Any:
     real = memory_hooks.check_prover_dead
-    monkeypatch.setattr(memory_hooks, "check_prover_dead",
-                        lambda s: bool(getattr(s, "dying", False)) or real(s))
+    monkeypatch.setattr(
+        memory_hooks, "check_prover_dead", lambda s: bool(getattr(s, "dying", False)) or real(s)
+    )
     holder: Dict[str, Any] = {}
 
     def hammer(s: Any, i: int, g: int, isar: bool) -> Any:
@@ -219,9 +233,11 @@ def _dies_in(monkeypatch: Any, where: str) -> Any:
             s.dying = True
         return NONE
 
-    sess = _DyingSess({(0, "by simp"): _ans()},
-                      probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
-                      hammer=hammer)
+    sess = _DyingSess(
+        {(0, "by simp"): _ans()},
+        probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
+        hammer=hammer,
+    )
     if where == "probe":
         plain = sess.fill_queries.fill_probe_at_command
 
@@ -244,15 +260,21 @@ def _dies_in(monkeypatch: Any, where: str) -> Any:
     return sess, mgr, job
 
 
-def test_b1_a_fill_step_whose_prover_dies_after_the_store_line_is_a_memory_error(monkeypatch: Any) -> None:
+def test_b1_a_fill_step_whose_prover_dies_after_the_store_line_is_a_memory_error(
+    monkeypatch: Any,
+) -> None:
     sess, mgr, _job = _dies_in(monkeypatch, "step")
     record = mgr.missing(sess.session_id, "L").extra()["fill_job"]
-    assert record["stopped_by"] == "memory_error" and record["final_check"]["cause"] == "memory_error"
+    assert (
+        record["stopped_by"] == "memory_error" and record["final_check"]["cause"] == "memory_error"
+    )
     assert "ran out of memory" in record["error"] and STORE in record["error"]
     assert getattr(mgr, "memory_suspension", None) is None  # at critical too: no server-wide part
 
 
-def test_b1_the_probe_whose_prover_dies_after_the_store_line_is_a_memory_error(monkeypatch: Any) -> None:
+def test_b1_the_probe_whose_prover_dies_after_the_store_line_is_a_memory_error(
+    monkeypatch: Any,
+) -> None:
     sess, mgr, _job = _dies_in(monkeypatch, "probe")
     record = mgr.missing(sess.session_id, "L").extra()["fill_job"]
     assert record["stopped_by"] == "memory_error"
@@ -262,8 +284,11 @@ def test_b1_the_probe_whose_prover_dies_after_the_store_line_is_a_memory_error(m
 # --- the fill POST's load ---------------------------------------------------------------------------
 
 
-def test_b1_the_fill_post_whose_prover_dies_after_the_store_line_answers_503(monkeypatch: Any) -> None:
+def test_b1_the_fill_post_whose_prover_dies_after_the_store_line_answers_503(
+    monkeypatch: Any,
+) -> None:
     """NET3-7's fill POST: a 503 memory_pressure, ``state: discarded``, Isabelle's own line; no job."""
+
     class _Dying(tfr._Session):  # pylint: disable=protected-access
         dying = False
 
@@ -276,17 +301,21 @@ def test_b1_the_fill_post_whose_prover_dies_after_the_store_line_answers_503(mon
             return [STORE] if self.dying else []
 
     real = memory_hooks.check_prover_dead
-    monkeypatch.setattr(memory_hooks, "check_prover_dead",
-                        lambda s: bool(getattr(s, "dying", False)) or real(s))
+    monkeypatch.setattr(
+        memory_hooks, "check_prover_dead", lambda s: bool(getattr(s, "dying", False)) or real(s)
+    )
     saved = app.router.lifespan_context
     app.router.lifespan_context = tfr._no_lifespan  # pylint: disable=protected-access
     mgr = tfr._Manager(_Dying())  # pylint: disable=protected-access
     mgr._lock, mgr._lru = threading.Lock(), {}  # pylint: disable=protected-access
-    app.dependency_overrides[get_session_manager] = (lambda m: (lambda: m))(mgr)
+    app.dependency_overrides[get_session_manager] = (lambda m: lambda: m)(mgr)
     try:
         with TestClient(app, raise_server_exceptions=False) as client:
-            r = client.post(f"/api/v1/sessions/{tfr.SID}/fill_sorries", json={"text": tfr.TEXT},
-                            headers=tfr.LEASE)
+            r = client.post(
+                f"/api/v1/sessions/{tfr.SID}/fill_sorries",
+                json={"text": tfr.TEXT},
+                headers=tfr.LEASE,
+            )
     finally:
         app.dependency_overrides.pop(get_session_manager, None)
         app.router.lifespan_context = saved
@@ -346,12 +375,17 @@ def test_fillend6_3_a_strict_split_reload_reads_its_memory_error_first(monkeypat
     assert not walked  # no strict walk ran on the reset document
     assert getattr(mgr, "memory_suspension", None) is None  # at critical too: the job's own error
     assert body["stopped_by"] is None
-    assert "ran out of memory" in body["error"] and "strict check could not run" not in body["error"]
+    assert (
+        "ran out of memory" in body["error"] and "strict check could not run" not in body["error"]
+    )
     assert sess.resets == 1  # the document reset once, by the memory error
 
 
-def test_fillend6_3_control_a_strict_reload_with_no_memory_error_is_still_checked(monkeypatch: Any) -> None:
+def test_fillend6_3_control_a_strict_reload_with_no_memory_error_is_still_checked(
+    monkeypatch: Any,
+) -> None:
     """A strict reload whose load failed for another reason still meets its strict check."""
+
     class _Plain(_OomReload):
         def store_lines_since(self, since: float) -> List[str]:
             self.since.append(since)
@@ -382,13 +416,18 @@ def test_fillend6_3_control_a_strict_reload_with_no_memory_error_is_still_checke
 # --- FILLEND6-6: the fill POST reads Poly/ML's line from its own load's start ---------------------
 
 
-def test_fillend6_6_the_post_load_failing_with_only_the_store_line_is_a_memory_503(monkeypatch: Any) -> None:
+def test_fillend6_6_the_post_load_failing_with_only_the_store_line_is_a_memory_503(
+    monkeypatch: Any,
+) -> None:
     """The POST's load fails; its only memory sign is Poly/ML's line, read from the load's start
     (``since``): 503 ``memory_pressure``, ``state: reset``. With no ``since`` (B1-m10) the line is
     not read and the POST answers as for a plain failed load."""
+
     class _Oom(tfr._Session):  # pylint: disable=protected-access
         def load_document(self, *a: Any, **k: Any) -> Any:
-            self.last_chunk_report = {"report": {"success": False, "error": "Interrupt", "commands": []}}
+            self.last_chunk_report = {
+                "report": {"success": False, "error": "Interrupt", "commands": []}
+            }
             return type("R", (), {"success": False, "error": "Interrupt", "timed_out": False})()
 
         def store_lines_since(self, since: float) -> List[str]:
@@ -399,22 +438,28 @@ def test_fillend6_6_the_post_load_failing_with_only_the_store_line_is_a_memory_5
     app.router.lifespan_context = tfr._no_lifespan  # pylint: disable=protected-access
     mgr = tfr._Manager(_Oom())  # pylint: disable=protected-access
     mgr._lock, mgr._lru = threading.Lock(), {}  # pylint: disable=protected-access
-    app.dependency_overrides[get_session_manager] = (lambda m: (lambda: m))(mgr)
+    app.dependency_overrides[get_session_manager] = (lambda m: lambda: m)(mgr)
     try:
         with TestClient(app, raise_server_exceptions=False) as client:
-            r = client.post(f"/api/v1/sessions/{tfr.SID}/fill_sorries", json={"text": tfr.TEXT},
-                            headers=tfr.LEASE)
+            r = client.post(
+                f"/api/v1/sessions/{tfr.SID}/fill_sorries",
+                json={"text": tfr.TEXT},
+                headers=tfr.LEASE,
+            )
     finally:
         app.dependency_overrides.pop(get_session_manager, None)
         app.router.lifespan_context = saved
     b = r.json()
-    assert r.status_code == 503 and b["error"] == "memory_pressure" and b["state"] == "reset", r.text
+    assert r.status_code == 503 and b["error"] == "memory_pressure" and b["state"] == "reset", (
+        r.text
+    )
 
 
 # The fill job and a dead or starved prover (``docs/MEMORY.md``, "A prover's death"): a helper
 # whose prover died in its load is discarded, not pooled; a load that timed out carries the memory
 # facts as fields; the Isar retry's own memory error is the row's;
 # a split-pass reload that timed out ends the pass.
+
 
 def test_a_fill_helper_whose_prover_died_in_its_load_is_discarded_not_pooled() -> None:
     own_prover = Prover(Event("alive"))
@@ -438,14 +483,29 @@ def test_a_fill_helper_whose_prover_died_in_its_load_is_discarded_not_pooled() -
     sm.slots = type("Slots", (), {"max_slots": 4})()  # room for one helper
     sm.acquire_session = acquire_session  # type: ignore[method-assign]
     sm.release_session = release_session  # type: ignore[method-assign]
-    job = type("J", (), {"parallel": 2, "load_timeout": 30.0, "created_at": time.time(),
-                         "max_total_s": 60.0, "text": "theory T imports Main begin\nend\n",
-                         "cancelled": False, "session_id": SID, "stopped_by": None,
-                         "error": None, "own_memory_error": None, "memory_scope": None})()
+    job = type(
+        "J",
+        (),
+        {
+            "parallel": 2,
+            "load_timeout": 30.0,
+            "created_at": time.time(),
+            "max_total_s": 60.0,
+            "text": "theory T imports Main begin\nend\n",
+            "cancelled": False,
+            "session_id": SID,
+            "stopped_by": None,
+            "error": None,
+            "own_memory_error": None,
+            "memory_scope": None,
+        },
+    )()
     out = asyncio.run(st.acquire_siblings(sm.fill, job, own, 1))
     assert out == [] and released == [], released
     assert helper.session_id not in sm._lru  # pylint: disable=protected-access
-    assert "killed by signal 9" in str(sm.missing(helper.session_id)), str(sm.missing(helper.session_id))
+    assert "killed by signal 9" in str(sm.missing(helper.session_id)), str(
+        sm.missing(helper.session_id)
+    )
 
 
 @pytest.mark.parametrize("kept", [False, True], ids=["reset", "kept_sync_run"])
@@ -455,7 +515,10 @@ def test_the_fill_posts_load_that_timed_out_carries_the_memory_facts(api: Any, k
     p = Prover(Event("alive"))
     sm = _manager(p)
     s = _session(sm, p)
-    report = {"report": {"success": False, "timed_out": True, "commands": []}, "execution_time": 30.0}
+    report = {
+        "report": {"success": False, "timed_out": True, "commands": []},
+        "execution_time": 30.0,
+    }
 
     def load(*_a: Any, **_k: Any) -> Any:
         s.last_chunk_report = report
@@ -464,9 +527,15 @@ def test_the_fill_posts_load_that_timed_out_carries_the_memory_facts(api: Any, k
         return SmallStepExecuteResult(success=False, output="", subgoals=[], execution_time=30.0)
 
     s.load_document = load  # type: ignore[method-assign]
-    body = api(sm).post(f"/api/v1/sessions/{SID}/fill_sorries",
-                        json={"text": "theory T imports Main begin\nlemma \"True\" sorry\nend\n"},
-                        headers=LEASE).json()
+    body = (
+        api(sm)
+        .post(
+            f"/api/v1/sessions/{SID}/fill_sorries",
+            json={"text": 'theory T imports Main begin\nlemma "True" sorry\nend\n'},
+            headers=LEASE,
+        )
+        .json()
+    )
     assert body.get("retry") == "larger_timeout", body
     assert body.get("state") == ("kept" if kept else "reset"), body
     assert {"memory_state", "heap_mb", "probe_age_s"} <= set(body), body
@@ -476,15 +545,31 @@ def test_the_isar_retrys_memory_error_is_the_rows_and_the_row_is_not_split() -> 
     job = _job(text='lemma a: "A ∧ B"\n  sorry\n')
     r = job.results[0]
     failed = fs.StepResult(1, "none", lines=["e: One-line proof reconstruction failed"], subgoals=1)
-    starved = fs.StepResult(1, "error", lines=["its prover ran out of memory"], subgoals=1,
-                            reason="its prover ran out of memory (Poly/ML: Run out of store - "
-                                   "interrupting threads)", cut_by=CheckCause.MEMORY_ERROR)
+    starved = fs.StepResult(
+        1,
+        "error",
+        lines=["its prover ran out of memory"],
+        subgoals=1,
+        reason="its prover ran out of memory (Poly/ML: Run out of store - interrupting threads)",
+        cut_by=CheckCause.MEMORY_ERROR,
+    )
     m = _Manager([failed, starved])
-    s = _Session({"ok": True, "subgoals": 1, "goal": "A ∧ B", "shape": "conj", "split": 2,
-                  "try0": "", "nitpick": "none"})
+    s = _Session(
+        {
+            "ok": True,
+            "subgoals": 1,
+            "goal": "A ∧ B",
+            "shape": "conj",
+            "split": 2,
+            "try0": "",
+            "nitpick": "none",
+        }
+    )
     run(st.run_target(m, job, r, s, None))
     assert m.calls == [(3, 1, False), (3, 1, True)]
-    assert r.cut_by is CheckCause.MEMORY_ERROR and "ran out of memory" in (r.reason or ""), r.to_dict()
+    assert r.cut_by is CheckCause.MEMORY_ERROR and "ran out of memory" in (r.reason or ""), (
+        r.to_dict()
+    )
     assert r.outcome != "split" and r.stage != "split", r.to_dict()
 
 
@@ -507,11 +592,25 @@ def test_a_split_reload_that_timed_out_ends_the_pass(monkeypatch: Any) -> None:
         def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
             pass
 
-        def load_document(self, text: str, thy: Any, imports: Any, timeout: Any, report: Any) -> Any:
-            self.last_chunk_report = {"report": {"timed_out": True, "commands": [
-                {"i": 0, "kind": "lemma", "line": 1}, {"i": 1, "kind": "apply", "line": 2},
-                {"i": 2, "kind": "subgoal", "line": 3},
-                {"i": 3, "kind": "sorry", "line": 3, "range": {"start": {"col": 9}, "end": {"col": 14}}}]}}
+        def load_document(
+            self, text: str, thy: Any, imports: Any, timeout: Any, report: Any
+        ) -> Any:
+            self.last_chunk_report = {
+                "report": {
+                    "timed_out": True,
+                    "commands": [
+                        {"i": 0, "kind": "lemma", "line": 1},
+                        {"i": 1, "kind": "apply", "line": 2},
+                        {"i": 2, "kind": "subgoal", "line": 3},
+                        {
+                            "i": 3,
+                            "kind": "sorry",
+                            "line": 3,
+                            "range": {"start": {"col": 9}, "end": {"col": 14}},
+                        },
+                    ],
+                }
+            }
             return SimpleNamespace(success=False, error="timed out")
 
     m = _Manager([])
@@ -526,7 +625,8 @@ def test_a_split_reload_that_timed_out_ends_the_pass(monkeypatch: Any) -> None:
 
 
 def test_a_split_reload_that_timed_out_with_its_record_read_says_no_unread(
-        monkeypatch: Any) -> None:
+    monkeypatch: Any,
+) -> None:
     job = _job(text='lemma a: "A ∧ B"\n  sorry\n')
     r = job.results[0]
     r.stage, r.outcome, r.shape, r.split_k = "split", "split", "conj", 2
@@ -548,7 +648,9 @@ def test_a_split_reload_that_timed_out_with_its_record_read_says_no_unread(
         def store_lines_since(self, _since: float) -> Any:
             return []  # Poly/ML's record read: no out-of-store line
 
-        def load_document(self, text: str, thy: Any, imports: Any, timeout: Any, report: Any) -> Any:
+        def load_document(
+            self, text: str, thy: Any, imports: Any, timeout: Any, report: Any
+        ) -> Any:
             self.last_chunk_report = {"report": {"timed_out": True, "commands": []}}
             return SimpleNamespace(success=False, error="timed out")
 
@@ -565,9 +667,17 @@ def test_a_split_pass_that_ran_says_no_end() -> None:
 
 def _fill_methods(s: Any) -> None:
     s.fill_queries.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
-        "found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
+        "found": True,
+        "subgoals": 1,
+        "results": ["Try this: by simp (1 ms)"],
+    }
     s.fill_queries.fill_check_at_command = lambda *a, **k: {  # type: ignore[method-assign]
-        "checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}
+        "checked": True,
+        "skip_proof": False,
+        "oracles": [],
+        "rests_on": [],
+        "error": None,
+    }
 
     def no_probe(*_a: Any, **_k: Any) -> Any:
         raise RuntimeError("no probe in this fake")
@@ -576,7 +686,8 @@ def _fill_methods(s: Any) -> None:
 
 
 def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
-        monkeypatch: Any) -> None:
+    monkeypatch: Any,
+) -> None:
     """A parallel job's helper dies of memory in its load (Poly/ML's words, exit 1); the job's own
     session lives and runs every row: the helper is dropped, and the job ended by itself
     (``stopped_by`` null), as for a helper's death of anything else."""
@@ -596,9 +707,16 @@ def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
     sm = W.make_manager(FACTS)
     own = W.make_session(sm, own_world)
     _fill_methods(own)
-    helper = MemoryAwareSession(session_id=uuid.uuid4(), session_theories=[], loaded_theories=["x"],
-                                dependency_key="k", wrapper_theory=None, session_field="HOL",
-                                backend=W.Backend(help_world), task_group="default")
+    helper = MemoryAwareSession(
+        session_id=uuid.uuid4(),
+        session_theories=[],
+        loaded_theories=["x"],
+        dependency_key="k",
+        wrapper_theory=None,
+        session_field="HOL",
+        backend=W.Backend(help_world),
+        task_group="default",
+    )
     helper.acquire_lease("lease-h")
     helper.prover.record_pid("2000")
     with sm._lock:  # pylint: disable=protected-access
@@ -619,8 +737,17 @@ def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
     sm.slots.max_slots = 4
 
     async def go() -> Any:
-        job = sm.fill.start_fill(own, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
-                            max_total_s=60, provers="", parallel=2, isar=False, split=False)
+        job = sm.fill.start_fill(
+            own,
+            text=tfr.TEXT,
+            commands=tfr.REPORT["commands"],
+            timeout_s=5,
+            max_total_s=60,
+            provers="",
+            parallel=2,
+            isar=False,
+            split=False,
+        )
         for _ in range(300):
             await asyncio.sleep(0.02)
             if job.status not in ("queued", "running"):
@@ -629,7 +756,9 @@ def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
 
     body = asyncio.run(go())
     assert helper.session_id not in sm._lru  # pylint: disable=protected-access  # dropped
-    assert "ran out of memory" in str(sm.missing(helper.session_id)), str(sm.missing(helper.session_id))
+    assert "ran out of memory" in str(sm.missing(helper.session_id)), str(
+        sm.missing(helper.session_id)
+    )
     assert body["status"] == "done" and body["results"][0]["outcome"] == "proved", body
     assert body.get("stopped_by") is None and body.get("memory_scope") is None, body
     assert body.get("error") is None, body
@@ -639,9 +768,17 @@ def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
 def _hosted(sm: Any, world: Any, sid: Any = None, lease: str = "lease-h") -> Any:
     from server.app.sessions.session_class import MemoryAwareSession  # noqa: PLC0415
     from tests.fakes import prover_world as W  # noqa: PLC0415
-    s = MemoryAwareSession(session_id=sid or uuid.uuid4(), session_theories=[],
-                           loaded_theories=["x"], dependency_key="k", wrapper_theory=None,
-                           session_field="HOL", backend=W.Backend(world), task_group="default")
+
+    s = MemoryAwareSession(
+        session_id=sid or uuid.uuid4(),
+        session_theories=[],
+        loaded_theories=["x"],
+        dependency_key="k",
+        wrapper_theory=None,
+        session_field="HOL",
+        backend=W.Backend(world),
+        task_group="default",
+    )
     s.acquire_lease(lease)
     s.prover.record_pid(str(world.cur.pid))
     with sm._lock:  # pylint: disable=protected-access
@@ -651,12 +788,26 @@ def _hosted(sm: Any, world: Any, sid: Any = None, lease: str = "lease-h") -> Any
 
 def _two_sorries() -> Any:
     from tests.fill import test_fill_routes as tfr  # noqa: PLC0415
+
     text = tfr.TEXT + 'lemma b: "B" sorry\n'
     commands = list(tfr.REPORT["commands"]) + [
-        {"i": 6, "kind": "lemma", "line": 3, "node_line": 4, "status": "ok",
-         "range": {"start": {"line": 4, "col": 1}, "end": {"line": 4, "col": 13}}},
-        {"i": 8, "kind": "sorry", "line": 3, "node_line": 4, "status": "ok",
-         "range": {"start": {"line": 4, "col": 14}, "end": {"line": 4, "col": 19}}}]
+        {
+            "i": 6,
+            "kind": "lemma",
+            "line": 3,
+            "node_line": 4,
+            "status": "ok",
+            "range": {"start": {"line": 4, "col": 1}, "end": {"line": 4, "col": 13}},
+        },
+        {
+            "i": 8,
+            "kind": "sorry",
+            "line": 3,
+            "node_line": 4,
+            "status": "ok",
+            "range": {"start": {"line": 4, "col": 14}, "end": {"line": 4, "col": 19}},
+        },
+    ]
     return text, commands
 
 
@@ -672,8 +823,9 @@ def _on_step(s: Any, then: Any) -> None:
 
 def _until_over(sm: Any, own: Any, **kw: Any) -> Any:
     async def go() -> Any:
-        job = sm.fill.start_fill(own, timeout_s=5, max_total_s=60, provers="", isar=False,
-                            split=False, **kw)
+        job = sm.fill.start_fill(
+            own, timeout_s=5, max_total_s=60, provers="", isar=False, split=False, **kw
+        )
         for _ in range(300):
             await asyncio.sleep(0.02)
             if job.status not in ("queued", "running"):
@@ -685,12 +837,14 @@ def _until_over(sm: Any, own: Any, **kw: Any) -> Any:
 
 
 @pytest.mark.parametrize("how", ["poly_exit", "oom_kill", "bare_kill"])
-def test_the_jobs_own_prover_death_in_a_step_ends_it_by_the_kill_rule(monkeypatch: Any,
-                                                                       how: str) -> None:
+def test_the_jobs_own_prover_death_in_a_step_ends_it_by_the_kill_rule(
+    monkeypatch: Any, how: str
+) -> None:
     from server.app.memory import prover_records  # noqa: PLC0415
     from tests.fakes import prover_world as W  # noqa: PLC0415
     from tests.fill import test_fill_routes as tfr  # noqa: PLC0415
     from tests.memory.test_memory_api import FACTS  # noqa: PLC0415
+
     monkeypatch.setattr(prover_records, "EXIT_LINE_WAIT_S", 0.01)
     world = W.World()
     W.install(monkeypatch, world)
@@ -714,8 +868,10 @@ def test_the_jobs_own_prover_death_in_a_step_ends_it_by_the_kill_rule(monkeypatc
         assert fc.get("cause") == "memory_error", fc
         assert record.get("memory_scope") == ("prover_cap" if how == "poly_exit" else "container")
     else:  # no row proved yet: no check was needed, else session_lost
-        assert (fc.get("status"), fc.get("cause")) in (("not_needed", None),
-                                                       ("not_run", "session_lost")), fc
+        assert (fc.get("status"), fc.get("cause")) in (
+            ("not_needed", None),
+            ("not_run", "session_lost"),
+        ), fc
         assert "cannot tell who sent it" in str(gone), str(gone)
         assert gone.extra().get("killed_by") == "signal_9", gone.extra()
 
@@ -725,6 +881,7 @@ def _with_helper(monkeypatch: Any) -> Any:
     from server.app.memory import prover_records  # noqa: PLC0415
     from tests.fakes import prover_world as W  # noqa: PLC0415
     from tests.memory.test_memory_api import FACTS  # noqa: PLC0415
+
     monkeypatch.setattr(prover_records, "EXIT_LINE_WAIT_S", 0.01)
 
     async def no_final(*_a: Any, **_k: Any) -> None:
@@ -751,6 +908,7 @@ def _with_helper(monkeypatch: Any) -> Any:
 
 def test_a_helpers_memory_death_in_a_step_stops_the_job_memory_error(monkeypatch: Any) -> None:
     from tests.fakes import prover_world as W  # noqa: PLC0415
+
     sm, own, _ow, helper, help_world, text, commands = _with_helper(monkeypatch)
     _on_step(own, lambda: time.sleep(0.3))  # the own session's step lives
     _on_step(helper, lambda: help_world.cur.die(1, (W.ROS, W.FTR)))  # the helper's dies of memory
@@ -761,6 +919,7 @@ def test_a_helpers_memory_death_in_a_step_stops_the_job_memory_error(monkeypatch
 
 def test_the_own_and_a_helpers_memory_deaths_together(monkeypatch: Any) -> None:
     from tests.fakes import prover_world as W  # noqa: PLC0415
+
     sm, own, own_world, helper, help_world, text, commands = _with_helper(monkeypatch)
     barrier = threading.Barrier(2, timeout=5)
 
@@ -771,6 +930,7 @@ def test_the_own_and_a_helpers_memory_deaths_together(monkeypatch: Any) -> None:
             except threading.BrokenBarrierError:
                 pass
             world.cur.die(1, (W.ROS, W.FTR))
+
         return f
 
     _on_step(own, die(own_world))
@@ -787,8 +947,10 @@ def test_a_timed_out_final_load_carries_the_memory_facts_on_final_check() -> Non
     from tests.fill import test_fill_isolation as tir  # noqa: PLC0415
     from tests.fill.test_fill_sorry_check import _run_job as run_job  # noqa: PLC0415
     from tests.fill.test_fill_final import THREE_PATCHED, _chain  # noqa: PLC0415
-    body = run_job(_chain(report=dict(THREE_PATCHED, timed_out=True)), tir.THREE, tir.THREE_CMDS,
-                   try0_s=1).to_dict()
+
+    body = run_job(
+        _chain(report=dict(THREE_PATCHED, timed_out=True)), tir.THREE, tir.THREE_CMDS, try0_s=1
+    ).to_dict()
     fc: Dict[str, Any] = body["final_check"]
     assert fc["cause"] == "load_failed", fc
     assert {"memory_state", "heap_mb", "probe_age_s"} <= set(fc), fc
@@ -799,8 +961,12 @@ def test_a_helper_lost_at_the_gateways_end_claims_no_intact_session() -> None:
     loss then claim no intact own session."""
     from server.app.memory.prover_judge import Facts, Trigger, judge  # noqa: PLC0415
     from server.app.memory.prover_records import Record  # noqa: PLC0415
-    verdict = judge(Record(gateway_end="replaced", gateway_cause="the gateway JVM ran out of memory"),
-                    Trigger("a fill step"), Facts())
+
+    verdict = judge(
+        Record(gateway_end="replaced", gateway_cause="the gateway JVM ran out of memory"),
+        Trigger("a fill step"),
+        Facts(),
+    )
     job = SimpleNamespace(session_id=SID)
     helper = SimpleNamespace(session_id=uuid.uuid4())
     text = st.lost_session_text(job, helper, verdict.why, gateway_end=verdict.gateway_end)
@@ -810,8 +976,10 @@ def test_a_helper_lost_at_the_gateways_end_claims_no_intact_session() -> None:
 def test_a_helper_lost_alone_says_the_own_session_is_intact() -> None:
     from server.app.memory.prover_judge import Facts, Trigger, judge  # noqa: PLC0415
     from server.app.memory.prover_records import Record  # noqa: PLC0415
-    verdict = judge(Record(rc=137, rc_text="Return code: 137 (KILL SIGNAL)"), Trigger("a fill step"),
-                    Facts())
+
+    verdict = judge(
+        Record(rc=137, rc_text="Return code: 137 (KILL SIGNAL)"), Trigger("a fill step"), Facts()
+    )
     job = SimpleNamespace(session_id=SID)
     helper = SimpleNamespace(session_id=uuid.uuid4())
     text = st.lost_session_text(job, helper, verdict.why)

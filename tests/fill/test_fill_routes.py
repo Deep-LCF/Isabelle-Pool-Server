@@ -63,6 +63,7 @@ REPORT = {
 class _Session:
     """A session whose load returns a report with one sorry and whose
     sledgehammer step answers after a short delay (so a job is observable)."""
+
     prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
     fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
 
@@ -193,9 +194,7 @@ def test_submit_poll_cancel_and_in_flight_409(api):
             and body["eta_s"]["worst"] >= 60
         )
         assert body["load_success"] is True
-        r2 = client.post(
-            f"/api/v1/sessions/{SID}/fill_sorries", json={"text": TEXT}, headers=LEASE
-        )
+        r2 = client.post(f"/api/v1/sessions/{SID}/fill_sorries", json={"text": TEXT}, headers=LEASE)
         assert r2.status_code == 409 and r2.json()["error"] == "fill_in_flight"
         before = s.activity
         st = client.get(f"/api/v1/sessions/{SID}/fill_sorries", headers=LEASE).json()
@@ -216,9 +215,7 @@ def test_submit_completes_and_patches(api):
         )
         assert r.status_code == 202
         for _ in range(100):
-            st = client.get(
-                f"/api/v1/sessions/{SID}/fill_sorries", headers=LEASE
-            ).json()
+            st = client.get(f"/api/v1/sessions/{SID}/fill_sorries", headers=LEASE).json()
             if st["status"] == "done":
                 break
             import time as _t
@@ -315,7 +312,10 @@ def _real_manager_with_job():
         task_group="default",
     )
     sess.acquire_lease("lease-1")
-    sess.fill_queries.sledgehammer_at_command = lambda *a, **k: (__import__("time").sleep(0.3) or {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]})  # type: ignore[method-assign]
+    sess.fill_queries.sledgehammer_at_command = lambda *a, **k: (
+        __import__("time").sleep(0.3)
+        or {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
+    )  # type: ignore[method-assign]
     with sm._lock:
         sm._lru[sess.session_id] = sess
     return sm, sess
@@ -345,7 +345,7 @@ def test_close_and_release_routes_cancel_the_job_first():
     for route in ("close", "release"):
         s = _Session(delay=0.5)
         mgr = _RecordingManager(s)
-        app.dependency_overrides[get_session_manager] = (lambda m: (lambda: m))(
+        app.dependency_overrides[get_session_manager] = (lambda m: lambda: m)(
             mgr
         )  # zero-arg: no request params
         try:
@@ -358,21 +358,16 @@ def test_close_and_release_routes_cancel_the_job_first():
                 assert r.status_code == 202
                 if route == "close":
                     assert (
-                        client.delete(
-                            f"/api/v1/sessions/{SID}", headers=LEASE
-                        ).status_code
-                        == 200
+                        client.delete(f"/api/v1/sessions/{SID}", headers=LEASE).status_code == 200
                     )
                 else:
                     assert (
-                        client.post(
-                            f"/api/v1/sessions/{SID}/release", headers=LEASE
-                        ).status_code
+                        client.post(f"/api/v1/sessions/{SID}/release", headers=LEASE).status_code
                         == 200
                     )
-                assert mgr.events == [
-                    (route, "cancelled")
-                ], mgr.events  # cancelled before the backend call
+                assert mgr.events == [(route, "cancelled")], (
+                    mgr.events
+                )  # cancelled before the backend call
         finally:
             app.dependency_overrides.pop(get_session_manager, None)
 
@@ -394,10 +389,7 @@ def test_release_and_reaper_cancel_the_job():
         sm.max_lease_age = 0.0
         sess.last_activity = 0.0
         closed = await sm.sweep.cleanup_once()
-        assert (
-            str(sess.session_id) in [str(c) for c in closed]
-            or job.status == "cancelled"
-        )
+        assert str(sess.session_id) in [str(c) for c in closed] or job.status == "cancelled"
         assert job.status == "cancelled" and sess.backend.closed is True
 
     asyncio.run(go())
@@ -408,8 +400,8 @@ def test_release_and_reaper_cancel_the_job():
         # SRV-26: a running step holds the session (in_use), so a release then is refused,
         # as it always was for a real session (its sledgehammer_at_command claims in_use).
         job = sm2.fill.start_fill(
-            sess2, text=TEXT, commands=REPORT["commands"], timeout_s=5, max_total_s=60,
-            provers="")
+            sess2, text=TEXT, commands=REPORT["commands"], timeout_s=5, max_total_s=60, provers=""
+        )
         await asyncio.sleep(0.05)
         with pytest.raises(SessionBusyError):
             sm2.release_session(sess2.session_id, "lease-1")
@@ -425,8 +417,8 @@ def test_release_and_reaper_cancel_the_job():
         lock = session_ops.op_lock(sess3)
         await lock.acquire()
         job = sm3.fill.start_fill(
-            sess3, text=TEXT, commands=REPORT["commands"], timeout_s=5, max_total_s=60,
-            provers="")
+            sess3, text=TEXT, commands=REPORT["commands"], timeout_s=5, max_total_s=60, provers=""
+        )
         await asyncio.sleep(0.05)
         sm3.release_session(sess3.session_id, "lease-1")
         await asyncio.sleep(0.05)
@@ -458,11 +450,7 @@ def test_interactive_slot_is_refused_at_critical_in_the_slots(api):
             json={"line": 2, "subgoal": 1, "timeout_s": 5},
             headers=LEASE,
         )
-        assert (
-            r.status_code == 200
-            and r.json()["found"] is True
-            and mgr.slots.running == 0
-        )
+        assert r.status_code == 200 and r.json()["found"] is True and mgr.slots.running == 0
 
 
 # ------------------------------------------ review 4c253fe B1: validate, then cancel
@@ -487,7 +475,7 @@ def test_wrong_or_missing_lease_cannot_cancel_the_job():
         for route in ("close", "release"):
             s = _Session(delay=0.5)
             mgr = _LeaseCheckingManager(s)
-            app.dependency_overrides[get_session_manager] = (lambda m: (lambda: m))(mgr)
+            app.dependency_overrides[get_session_manager] = (lambda m: lambda: m)(mgr)
             with TestClient(app, raise_server_exceptions=False) as client:
                 assert (
                     client.post(
@@ -501,9 +489,7 @@ def test_wrong_or_missing_lease_cannot_cancel_the_job():
                     if route == "close":
                         r = client.delete(f"/api/v1/sessions/{SID}", headers=headers)
                     else:
-                        r = client.post(
-                            f"/api/v1/sessions/{SID}/release", headers=headers
-                        )
+                        r = client.post(f"/api/v1/sessions/{SID}/release", headers=headers)
                     assert r.status_code in (400, 403), (
                         route,
                         headers,
@@ -551,24 +537,40 @@ def test_registry_pruned_when_the_session_closes():
 
 # ----- F12: a load's answer says what the load left, also without a report ----------------------
 
+
 def _verdict() -> Any:
     from server.app.strict import strict_steps  # pylint: disable=import-outside-toplevel
 
     return strict_steps.Verdict(used_sorry=False, oracles=[])
 
 
-@pytest.mark.parametrize("flags, report, want", [
-    ({"timed_out": True, "inserted": True, "in_node": False}, None, ("reset", "larger_timeout")),
-    ({"timed_out": False, "inserted": False, "in_node": False}, None, ("reset", "change_input")),
-    ({"timed_out": False, "inserted": True, "in_node": True}, None, ("kept", "change_input")),
-    ({}, {"timed_out": True, "commands": [{"i": 0}]}, ("reset", "larger_timeout")),
-    ({}, {"timed_out": False, "commands": []}, ("reset", "change_input")),
-    ({}, {"timed_out": False, "commands": [{"i": 0}]}, ("kept", "change_input")),
-])
-def test_f12_a_failed_load_says_what_it_left(flags: Dict[str, bool], report: Any, want: Any) -> None:
+@pytest.mark.parametrize(
+    "flags, report, want",
+    [
+        (
+            {"timed_out": True, "inserted": True, "in_node": False},
+            None,
+            ("reset", "larger_timeout"),
+        ),
+        (
+            {"timed_out": False, "inserted": False, "in_node": False},
+            None,
+            ("reset", "change_input"),
+        ),
+        ({"timed_out": False, "inserted": True, "in_node": True}, None, ("kept", "change_input")),
+        ({}, {"timed_out": True, "commands": [{"i": 0}]}, ("reset", "larger_timeout")),
+        ({}, {"timed_out": False, "commands": []}, ("reset", "change_input")),
+        ({}, {"timed_out": False, "commands": [{"i": 0}]}, ("kept", "change_input")),
+    ],
+)
+def test_f12_a_failed_load_says_what_it_left(
+    flags: Dict[str, bool], report: Any, want: Any
+) -> None:
     from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
 
     from server.app.api.v1.outcomes import document_outcome  # pylint: disable=import-outside-toplevel
 
-    result = SimpleNamespace(success=False, **{"timed_out": False, "inserted": False, "in_node": False, **flags})
+    result = SimpleNamespace(
+        success=False, **{"timed_out": False, "inserted": False, "in_node": False, **flags}
+    )
     assert document_outcome(False, _verdict(), None, report, False, result) == want

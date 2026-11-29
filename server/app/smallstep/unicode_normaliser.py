@@ -7,6 +7,7 @@ Isabelle/jEdit transparently converts between Unicode codepoints and the
 theory files submitted to the bigstep endpoint (`isabelle build`) are always in
 canonical Isabelle-ASCII format.
 """
+
 from __future__ import annotations
 
 import re

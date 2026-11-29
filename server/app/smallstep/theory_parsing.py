@@ -10,6 +10,7 @@ Isabelle's session graph, or Isabelle's own error. ``read_header`` turns that an
 
 Writing is IPS's: ``build_theory_header`` writes the header of an ``imports`` load.
 """
+
 from __future__ import annotations
 
 import json
@@ -52,17 +53,22 @@ def read_header(answer: str) -> TheoryHeader:
     body = json.loads(answer)
     if not body.get("ok"):
         raise HeaderUnreadable(f"Isabelle could not read the theory header: {body.get('error')}")
-    return TheoryHeader(name=str(body["name"]), imports=[str(i) for i in body["imports"]],
-                        keywords=list(body.get("keywords") or []),
-                        abbrevs=list(body.get("abbrevs") or []),
-                        suggested_field=suggested_field(body.get("sessions") or []))
+    return TheoryHeader(
+        name=str(body["name"]),
+        imports=[str(i) for i in body["imports"]],
+        keywords=list(body.get("keywords") or []),
+        abbrevs=list(body.get("abbrevs") or []),
+        suggested_field=suggested_field(body.get("sessions") or []),
+    )
 
 
 def build_theory_header(name: str, imports: List[str]) -> str:
     """Build a valid Isar `theory <name> imports ... begin` header. Session-qualified
     imports (HOL-Number_Theory.Number_Theory) contain '-'/'.' and MUST be quoted, else
     Isabelle splits them; the quoting lives here so every client gets it right."""
+
     def q(i: str) -> str:
         return i if re.fullmatch(r"[A-Za-z][\w']*", i) else f'"{i}"'
+
     names = [n for n in (imports or []) if n] or ["Main"]
     return f"theory {name} imports {' '.join(q(n) for n in names)} begin"

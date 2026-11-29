@@ -186,10 +186,7 @@ def test_enter_theory_answers_422_for_a_header_isabelle_rejects(route):
     )
     assert r.status_code == 422
     body = r.json()
-    assert (
-        body["error"] == "header_failed"
-        and "Cannot load theory file" in body["message"]
-    )
+    assert body["error"] == "header_failed" and "Cannot load theory file" in body["message"]
     flagged = SessionError(error="theory header failed: timed out")
     flagged.timed_out = True  # the header step's own budget expired
     timed = _Session(["Main"], "", fail=flagged)

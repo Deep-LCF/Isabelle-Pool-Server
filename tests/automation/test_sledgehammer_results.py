@@ -38,11 +38,16 @@ from tests.automation.test_interactive_check import _both_routes
 # outcome and method (structured lines from IPS_Text.outcome_lines); the text is only a fallback. A proof whose
 # preplay timed out is found, flagged, and its method is clean, so the fill job patches it.
 
-D14 = (Path(__file__).resolve().parents[2] / "claude-work/2026-11-15-research-decision-evaluations"
-       / "d14_sledgehammer_text_check.json")
+D14 = (
+    Path(__file__).resolve().parents[2]
+    / "claude-work/2026-11-15-research-decision-evaluations"
+    / "d14_sledgehammer_text_check.json"
+)
 
 
-@pytest.mark.skipif(not D14.exists(), reason="the D14 evaluation's sample lives in claude-work (local)")
+@pytest.mark.skipif(
+    not D14.exists(), reason="the D14 evaluation's sample lives in claude-work (local)"
+)
 def test_the_text_fallback_on_the_d14_sample_is_unchanged() -> None:
     for row in json.loads(D14.read_text())["rows"]:
         outcome, method = classify_sledgehammer(row["lines"])
@@ -51,8 +56,13 @@ def test_the_text_fallback_on_the_d14_sample_is_unchanged() -> None:
 
 
 def test_the_structured_lines_win_over_the_text() -> None:
-    lines = ["Try this: by (metis foo) (> 1.0 s, timed out)", "Done",
-             "outcome=some", "method=by (metis foo)", "preplay=timed_out"]
+    lines = [
+        "Try this: by (metis foo) (> 1.0 s, timed out)",
+        "Done",
+        "outcome=some",
+        "method=by (metis foo)",
+        "preplay=timed_out",
+    ]
     outcome, method = classify_sledgehammer(lines)
     assert outcome == SH_PROVED and method == "by (metis foo)"
     shown, fields = sledgehammer_fields(lines)
@@ -81,8 +91,11 @@ def test_a_found_proof_without_a_method_line_falls_back_to_the_text() -> None:
 TEXT_ML = Path(__file__).resolve().parents[2] / "server/repl/src/ml/IPS_Text.ML"
 
 
-FAILED = ["Proof found...", "cvc5: One-line proof reconstruction failed: by (metis foo bar)",
-          "outcome=some"]
+FAILED = [
+    "Proof found...",
+    "cvc5: One-line proof reconstruction failed: by (metis foo bar)",
+    "outcome=some",
+]
 
 
 def test_reconstruction_failed_is_none_with_no_method() -> None:
@@ -99,8 +112,12 @@ def test_a_found_proof_with_a_method_stays_proved() -> None:
 
 
 def test_one_prover_failed_another_found() -> None:
-    lines = ["cvc5: One-line proof reconstruction failed: by (metis a)",
-             "zipperposition: Try this: by (metis b) (4 ms)", "outcome=some", "method=by (metis b)"]
+    lines = [
+        "cvc5: One-line proof reconstruction failed: by (metis a)",
+        "zipperposition: Try this: by (metis b) (4 ms)",
+        "outcome=some",
+        "method=by (metis b)",
+    ]
     assert classify_sledgehammer(lines) == (SH_PROVED, "by (metis b)")
 
 
@@ -109,7 +126,7 @@ def test_the_preplay_flag_reads_the_reported_methods_own_line() -> None:
     `preplay=timed_out` from the first "Try this:" line that carries the reported method,
     not from any timed-out line."""
     ml = TEXT_ML.read_text(encoding="utf-8")
-    body = ml[ml.index("fun outcome_lines"):ml.index("\nend;", ml.index("fun outcome_lines"))]
+    body = ml[ml.index("fun outcome_lines") : ml.index("\nend;", ml.index("fun outcome_lines"))]
     assert "find_first" in body and "String.isSubstring m l" in body, body
 
 
@@ -126,8 +143,13 @@ def test_the_preplay_flag_reads_the_reported_methods_own_line() -> None:
 # a prover whose name is the method of a suggestion that rests on sorry (or could not be checked)
 # is left out: such a line names the method. An ATP's line names only the prover and stays.
 
-RESTING_SIMP = ["simp found a proof...", "simp: Try this: apply simp (0.4 ms)", "Done",
-                "outcome=some", "rests_on_sorry=bad\tapply simp"]
+RESTING_SIMP = [
+    "simp found a proof...",
+    "simp: Try this: apply simp (0.4 ms)",
+    "Done",
+    "outcome=some",
+    "rests_on_sorry=bad\tapply simp",
+]
 
 
 def _shown(lines: List[str]) -> List[str]:
@@ -145,39 +167,72 @@ def test_r1_a_tactic_prover_s_status_line_is_not_shown_for_its_resting_proof() -
 
 def test_r1_a_duplicate_line_of_a_method_prover_is_not_shown_either() -> None:
     """An ATP printed the resting line first; simp, a method, found the same proof."""
-    lines = ["cvc5 found a proof...", "cvc5: Try this: by simp (1 ms)", "simp found a proof...",
-             "simp: Duplicate proof", "Done", "outcome=some", "rests_on_sorry=bad\tby simp"]
+    lines = [
+        "cvc5 found a proof...",
+        "cvc5: Try this: by simp (1 ms)",
+        "simp found a proof...",
+        "simp: Duplicate proof",
+        "Done",
+        "outcome=some",
+        "rests_on_sorry=bad\tby simp",
+    ]
     assert _shown(lines) == ["cvc5 found a proof...", "Done"]
 
 
 def test_r1_an_atp_s_status_line_stays_and_a_clean_proof_keeps_its_lines() -> None:
-    atp = ["cvc5 found a proof...", "cvc5: Try this: by (metis bad) (12 ms)", "outcome=some",
-           "rests_on_sorry=bad\tby (metis bad)"]
+    atp = [
+        "cvc5 found a proof...",
+        "cvc5: Try this: by (metis bad) (12 ms)",
+        "outcome=some",
+        "rests_on_sorry=bad\tby (metis bad)",
+    ]
     assert _shown(atp) == ["cvc5 found a proof..."]
-    clean = ["simp found a proof...", "simp: Try this: by simp (0.4 ms)", "Done", "outcome=some",
-             "method=by simp"]
+    clean = [
+        "simp found a proof...",
+        "simp: Try this: by simp (0.4 ms)",
+        "Done",
+        "outcome=some",
+        "method=by simp",
+    ]
     assert _shown(clean) == ["simp found a proof...", "simp: Try this: by simp (0.4 ms)", "Done"]
     # a clean simp proof and a resting one with the same method: the clean line stays
-    both = ["simp found a proof...", "simp: Try this: by simp (0.4 ms)",
-            "simp: Try this: by (simp add: bad) (0.5 ms)", "outcome=some", "method=by simp",
-            "rests_on_sorry=bad\tby (simp add: bad)"]
+    both = [
+        "simp found a proof...",
+        "simp: Try this: by simp (0.4 ms)",
+        "simp: Try this: by (simp add: bad) (0.5 ms)",
+        "outcome=some",
+        "method=by simp",
+        "rests_on_sorry=bad\tby (simp add: bad)",
+    ]
     assert "simp: Try this: by simp (0.4 ms)" in _shown(both)
     assert all("add: bad" not in s for s in _shown(both))
 
 
 def test_r1_a_method_with_arguments_names_its_prover_too() -> None:
     """try0 prints a method with its facts in parentheses: the method is the word after them."""
-    lines = ["simp found a proof...", "simp: Try this: by (simp add: bad) (1 ms)", "outcome=some",
-             "rests_on_sorry=bad\tby (simp add: bad)"]
+    lines = [
+        "simp found a proof...",
+        "simp: Try this: by (simp add: bad) (1 ms)",
+        "outcome=some",
+        "rests_on_sorry=bad\tby (simp add: bad)",
+    ]
     assert _shown(lines) == []
-    prefer = ["force found a proof...", "force: Try this: using bad prefer 2 apply (force simp: x) (3 ms)",
-              "outcome=some", "rests_on_sorry=bad\tusing bad prefer 2 apply (force simp: x)"]
+    prefer = [
+        "force found a proof...",
+        "force: Try this: using bad prefer 2 apply (force simp: x) (3 ms)",
+        "outcome=some",
+        "rests_on_sorry=bad\tusing bad prefer 2 apply (force simp: x)",
+    ]
     assert _shown(prefer) == []
 
 
 def test_r1_an_unchecked_method_prover_s_status_line_is_not_shown() -> None:
-    lines = ["auto found a proof...", "auto: Try this: by auto (2 ms)", "outcome=some",
-             "unchecked=no time was left to check it\tby auto"]
+    lines = [
+        "auto found a proof...",
+        "auto: Try this: by auto (2 ms)",
+        "outcome=some",
+        "unchecked=no time was left to check it\tby auto",
+    ]
     assert _shown(lines) == []
 
 
@@ -279,7 +334,9 @@ class _Manager:
         self.memory = _Monitor()
         self.session = session
         self.memory_management_enabled = False
-        self.atp = SimpleNamespace(track_sledgehammer=lambda _s: contextlib.nullcontext())  # no solver to attribute
+        self.atp = SimpleNamespace(
+            track_sledgehammer=lambda _s: contextlib.nullcontext()
+        )  # no solver to attribute
 
     def get_session(self, session_id, lease_id=None, require_lease=True):
         return self.session
@@ -303,32 +360,20 @@ def api():
 def test_tip_sledgehammer_no_proof_is_not_success(api):
     body = (
         api(_Session(["No proof found", "Timed out"]))
-        .post(
-            f"/api/v1/sessions/{SID}/sledgehammer", json={"timeout_s": 5}, headers=LEASE
-        )
+        .post(f"/api/v1/sessions/{SID}/sledgehammer", json={"timeout_s": 5}, headers=LEASE)
         .json()
     )
-    assert (
-        body["success"] is False
-        and body["outcome"] == "none"
-        and body["method"] is None
-    )
+    assert body["success"] is False and body["outcome"] == "none" and body["method"] is None
     assert body["suggestions"] == ["No proof found", "Timed out"]
 
 
 def test_tip_sledgehammer_proof_is_success(api):
     body = (
         api(_Session(["simp: Try this: by simp (1 ms)"]))
-        .post(
-            f"/api/v1/sessions/{SID}/sledgehammer", json={"timeout_s": 5}, headers=LEASE
-        )
+        .post(f"/api/v1/sessions/{SID}/sledgehammer", json={"timeout_s": 5}, headers=LEASE)
         .json()
     )
-    assert (
-        body["success"] is True
-        and body["outcome"] == "proved"
-        and body["method"] == "by simp"
-    )
+    assert body["success"] is True and body["outcome"] == "proved" and body["method"] == "by simp"
 
 
 def test_positional_found_requires_a_proof(api):

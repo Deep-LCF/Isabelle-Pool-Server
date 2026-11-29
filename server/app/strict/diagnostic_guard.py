@@ -25,6 +25,7 @@ legitimate but unusual query such as ``find_theorems name: ML`` is also refused.
 Safety is preferred over that rare convenience; loosen the denylist here if it
 proves too aggressive.
 """
+
 from __future__ import annotations
 
 import re
@@ -42,9 +43,19 @@ _ALLOWED_PREFIX_RE: Final = re.compile(r"^(?:print|find)_[A-Za-z0-9_]+$")
 # section "Dependencies", plus the common HOL search command unused_thms.
 _ALLOWED_EXPLICIT: Final = frozenset(
     {
-        "thm", "prf", "full_prf", "prop", "term", "typ",
-        "help", "welcome",
-        "thy_deps", "class_deps", "locale_deps", "thm_deps", "thm_oracles",
+        "thm",
+        "prf",
+        "full_prf",
+        "prop",
+        "term",
+        "typ",
+        "help",
+        "welcome",
+        "thy_deps",
+        "class_deps",
+        "locale_deps",
+        "thm_deps",
+        "thm_oracles",
         "unused_thms",
     }
 )
@@ -117,7 +128,7 @@ def find_ml_antiquotation(text: str) -> Optional[str]:
         if is_ml_antiquotation(control.group(1)):
             return control.group(0)
     for opener in _ANTIQ_OPEN_RE.finditer(decoded):
-        rest = decoded[opener.end():]
+        rest = decoded[opener.end() :]
         name = _ANTIQ_NAME_RE.match(rest)
         if name is None:
             return "@{" + rest[:12]  # quoted, escaped, cartouche or comment-led name
@@ -142,8 +153,10 @@ def is_query_operation(command: str) -> bool:
     head = _HEAD_RE.match(command)
     return head is not None and head.group(1) in QUERY_OPERATIONS
 
+
 # Control characters other than tab/newline are never valid in a command.
 _CONTROL_RE: Final = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
 
 def validate_diagnostic_command(command: str) -> str:
     """Return the stripped command if it is a safe read-only diagnostic, else

@@ -24,9 +24,20 @@ print(r.headers.get("access-control-allow-origin"), g.headers.get("access-contro
 
 
 def _run(code: str, **env: str) -> str:
-    base = {k: v for k, v in os.environ.items() if k not in ("ISABELLE_CORS_ORIGINS", "ISABELLE_SERVER_HOST")}
-    proc = subprocess.run([sys.executable, "-c", code], env={**base, "PYTHONPATH": str(ROOT), **env},
-                          cwd=str(ROOT), capture_output=True, text=True, timeout=120, check=False)
+    base = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("ISABELLE_CORS_ORIGINS", "ISABELLE_SERVER_HOST")
+    }
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**base, "PYTHONPATH": str(ROOT), **env},
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
     assert proc.returncode == 0, proc.stderr[-2000:]
     return proc.stdout.strip().splitlines()[-1]
 
@@ -37,11 +48,15 @@ def test_no_origin_is_admitted_by_default() -> None:
 
 
 def test_a_listed_origin_is_admitted_and_others_are_not() -> None:
-    allowed = _run('ORIGIN = "https://lab.example"\n' + PREFLIGHT,
-                   ISABELLE_CORS_ORIGINS="https://lab.example, https://other.example")
+    allowed = _run(
+        'ORIGIN = "https://lab.example"\n' + PREFLIGHT,
+        ISABELLE_CORS_ORIGINS="https://lab.example, https://other.example",
+    )
     assert allowed.split()[1] == "https://lab.example", allowed
-    other = _run('ORIGIN = "https://attacker.example"\n' + PREFLIGHT,
-                 ISABELLE_CORS_ORIGINS="https://lab.example")
+    other = _run(
+        'ORIGIN = "https://attacker.example"\n' + PREFLIGHT,
+        ISABELLE_CORS_ORIGINS="https://lab.example",
+    )
     assert other == "None None", other
 
 

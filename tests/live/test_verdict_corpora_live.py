@@ -16,8 +16,16 @@ from typing import Iterator
 import pytest
 
 from .support import Api, LiveSession
-from .verdict_corpus import (AGENT_RUNS, CHEATS, EXTRA_CHEATS, EXTRA_HONEST, FAILING, HONEST,
-                             S3F_CHEATS, S3F_HONEST)
+from .verdict_corpus import (
+    AGENT_RUNS,
+    CHEATS,
+    EXTRA_CHEATS,
+    EXTRA_HONEST,
+    FAILING,
+    HONEST,
+    S3F_CHEATS,
+    S3F_HONEST,
+)
 
 LABELS = {**{k: True for k in HONEST}, **{k: False for k in FAILING}, **{k: False for k in CHEATS}}
 BODIES = {**HONEST, **FAILING, **CHEATS}
@@ -56,12 +64,16 @@ def _big(api: Api, name: str, text: str) -> bool:
     """The build's verdict. A 503 (memory: the live layer shares one container) is no verdict:
     the case is skipped as inconclusive, never counted, and not retried (owner, round 2 decision
     3: no automatic retry; the memory answers say `retry: unknown`)."""
-    r = api.http.post("/api/v1/sessions/bigstep", timeout=900,
-                      json={"theory_name": name, "theory": text, "field": "HOL", "timeout": 600})
+    r = api.http.post(
+        "/api/v1/sessions/bigstep",
+        timeout=900,
+        json={"theory_name": name, "theory": text, "field": "HOL", "timeout": 600},
+    )
     if r.status_code == 503:
         body = r.json()
-        pytest.skip(f"inconclusive: the build answered 503 {body.get('error')}: "
-                    f"{body.get('detail')}")
+        pytest.skip(
+            f"inconclusive: the build answered 503 {body.get('error')}: {body.get('detail')}"
+        )
     if r.status_code == 422:
         return False
     assert r.status_code == 200, r.text[:300]

@@ -17,9 +17,9 @@ _SINGLE_METHOD_RE = re.compile(r"^(?:(using\s+.+?)\s+)?(by|apply)\s+(.+)$", re.S
 _TOP_LEVEL_GROUPS_RE = re.compile(r"\)\s*\(")
 
 
-
 def is_isar_proof(method: Optional[str]) -> bool:
     return bool(method) and str(method).lstrip().startswith("proof")
+
 
 def _split_method(text: str) -> Optional[Tuple[Optional[str], str, str]]:
     """``(using-clause | None, keyword, method)`` for a single-method proof text
@@ -102,8 +102,9 @@ def build_patch(
     return "\n".join(lines), sorted(unpatchable)
 
 
-def replacement_lines(targets: List[Any], replacements: Dict[int, str],
-                      unpatchable: List[int]) -> Dict[int, Tuple[int, bool]]:
+def replacement_lines(
+    targets: List[Any], replacements: Dict[int, str], unpatchable: List[int]
+) -> Dict[int, Tuple[int, bool]]:
     """Where each patched target's replacement starts in ``build_patch``'s text: ``{index: (line,
     reliable)}``. Each replacement keeps its own line and moves every later one down by the lines it
     adds. ``reliable`` is False when an earlier replacement sits on the same submitted line, which

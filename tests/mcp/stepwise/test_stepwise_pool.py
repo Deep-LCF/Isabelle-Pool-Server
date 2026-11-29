@@ -19,6 +19,7 @@ from mcp_servers.stepwise.pool import SessionPool
 # keeps its report with proof_open null and probe_failed. The waits outlast the JVM's
 # budgets. Stubs only; the live check is tests/live/test_seeds_second_server.py.
 
+
 class _BatchClient:
     closed: list = []
 
@@ -29,9 +30,15 @@ class _BatchClient:
         return {"success": True}
 
     async def verify_chunk(self, sid, chunk, timeout=None, lease_id=None):
-        return {"success": False, "timed_out": False, "commands": [{"status": "ok"}],
-                "execution_time": 0.1, "error": "rolled back", "proof_open": False,
-                "used_sorry": False}
+        return {
+            "success": False,
+            "timed_out": False,
+            "commands": [{"status": "ok"}],
+            "execution_time": 0.1,
+            "error": "rolled back",
+            "proof_open": False,
+            "used_sorry": False,
+        }
 
     async def close_session(self, sid, lease_id=None):
         return {}
@@ -40,8 +47,14 @@ class _BatchClient:
 def test_verify_batch_copies_error_proof_open_and_used_sorry() -> None:
     pool = SessionPool()
     pool._client = _BatchClient()  # pylint: disable=protected-access
-    (item,) = asyncio.run(pool.verify_batch([{"name": "A", "chunk": "lemma a: True by simp"}],
-                                            max_parallel=1, timeout=5.0, owner="c"))
+    (item,) = asyncio.run(
+        pool.verify_batch(
+            [{"name": "A", "chunk": "lemma a: True by simp"}],
+            max_parallel=1,
+            timeout=5.0,
+            owner="c",
+        )
+    )
     assert item["error"] == "rolled back" and item["proof_open"] is False
     assert item["used_sorry"] is False and item["success"] is False
 
@@ -111,8 +124,12 @@ def test_render_chunk_pending_qed_note():
     from mcp_servers.stepwise.app import _render_chunk
 
     report = {
-        "success": True, "proof_open": True, "pending_qed": True,
-        "used_sorry": False, "timed_out": False, "stuck_line": None,
+        "success": True,
+        "proof_open": True,
+        "pending_qed": True,
+        "used_sorry": False,
+        "timed_out": False,
+        "stuck_line": None,
         "execution_time": 0.5,
         "commands": [{"line": 1, "kind": "show", "status": "ok", "messages": []}],
     }
@@ -126,8 +143,12 @@ def test_render_chunk_open_without_pending_qed_keeps_open_note():
     from mcp_servers.stepwise.app import _render_chunk
 
     report = {
-        "success": True, "proof_open": True, "pending_qed": False,
-        "used_sorry": False, "timed_out": False, "stuck_line": None,
+        "success": True,
+        "proof_open": True,
+        "pending_qed": False,
+        "used_sorry": False,
+        "timed_out": False,
+        "stuck_line": None,
         "execution_time": 0.5,
         "commands": [{"line": 1, "kind": "have", "status": "ok", "messages": []}],
     }
@@ -151,9 +172,7 @@ FACTS = {
 
 
 def _503():
-    resp = httpx.Response(
-        503, json=FACTS, request=httpx.Request("POST", "http://gym/acquire")
-    )
+    resp = httpx.Response(503, json=FACTS, request=httpx.Request("POST", "http://gym/acquire"))
     return httpx.HTTPStatusError("503", request=resp.request, response=resp)
 
 
@@ -191,17 +210,13 @@ def test_verify_batch_item_carries_memory_pressure_and_advice():
         {"name": "A", "chunk": "lemma a: True by simp"},
         {"name": "B", "chunk": "lemma b: True by simp"},
     ]
-    out = asyncio.run(
-        pool.verify_batch(items, max_parallel=1, timeout=5.0, owner="conn")
-    )
+    out = asyncio.run(pool.verify_batch(items, max_parallel=1, timeout=5.0, owner="conn"))
     a, b = sorted(out, key=lambda r: r["name"])
     assert a["success"] is True
     # the tier is memory_state; state is what the call left (an older server's admission
     # refusal: unchanged) — owner decision M3, 2026-11-20
     assert b["error"] == "memory_pressure" and b["memory_state"] == "critical"
     assert b["state"] == "unchanged"
-    assert b["advice"] and any(
-        "tell the user" in x or "Retry" in x for x in b["advice"]
-    )
+    assert b["advice"] and any("tell the user" in x or "Retry" in x for x in b["advice"])
     assert "HTTPStatusError" not in str(b)
     assert pool.registry.all() == [] and pool._client.closed == ["s1"]  # nothing leaked

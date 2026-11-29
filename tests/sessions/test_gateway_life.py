@@ -49,7 +49,9 @@ def test_wedged_gateway_triggers_recovery(monkeypatch):
     mgr = _bare_manager(wedged)
     started = []
     monkeypatch.setattr(
-        gateway_life, "ReplBackendGatewayProcess", lambda **kw: started.append(1) or _FakeGateway(True)
+        gateway_life,
+        "ReplBackendGatewayProcess",
+        lambda **kw: started.append(1) or _FakeGateway(True),
     )
     mgr.gateway_life.ensure()
     assert started == [1], "a wedged gateway must be replaced"
@@ -92,6 +94,7 @@ def test_gateway_alive_probe_cached():
 # No Isabelle backend needed — subprocess/Py4J/gateway are fakes.
 
 # ---------------------------------------------------------------- Rec 1/2: gateway process
+
 
 class _FakeStream:
     def __init__(self, lines):
@@ -155,6 +158,7 @@ def test_gateway_process_wires_logging_and_read_timeout(monkeypatch, tmp_path):
 
 # ---------------------------------------------------------------- Rec 2: probe logging
 
+
 class _RaisingGateway:
     def __init__(self):
         self.probe_calls = 0
@@ -175,6 +179,7 @@ def test_probe_exception_is_logged_not_swallowed(caplog):
 
 
 # ---------------------------------------------------------------- Rec 3: create timeout
+
 
 def test_backend_creation_wall_timeout(monkeypatch, tmp_path):
     """A wedged gateway must turn into GatewayUnavailable within the budget."""
@@ -208,9 +213,11 @@ def test_backend_creation_wall_timeout(monkeypatch, tmp_path):
 # The seventh round, item 10 (MEM8-4): one test per key memory line that every earlier test let
 # change (the reviewer's surviving mutants K4, K7, K9, K13, K18, K19, K20, K21; ``MEM.md`` §5).
 
+
 def test_k18_the_gateway_starts_with_the_uncommit_delay(tmp_path: Any) -> None:
     from server.app.core.config import Memory  # pylint: disable=import-outside-toplevel
     from server.app.gateway.repl_backend_gateway import gateway_jvm_options  # pylint: disable=import-outside-toplevel
+
     opts = gateway_jvm_options(tmp_path)
     assert f"-J-XX:ZUncommitDelay={max(1, int(Memory.GATEWAY_UNCOMMIT_DELAY_S))}" in opts
 

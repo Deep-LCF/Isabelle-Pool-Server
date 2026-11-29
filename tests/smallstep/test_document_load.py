@@ -57,6 +57,7 @@ from tests.memory.test_memory_api import (  # noqa: E402,F401  pylint: disable=u
 #     the lock is released (another request could have replaced it meanwhile).
 # (c) Every read getter waits on the backend with a bound: its JVM budget plus the grace.
 
+
 def test_the_document_route_reports_what_its_own_load_produced(api, monkeypatch) -> None:  # noqa: F811
     sess = _session()
     mine = {"report": {"success": True, "timed_out": False, "commands": [{"i": 0, "kind": "mine"}]}}
@@ -74,9 +75,11 @@ def test_the_document_route_reports_what_its_own_load_produced(api, monkeypatch)
     sess.load_document = load_document  # type: ignore[method-assign]
     sess._release_request = release_and_overwrite  # type: ignore[method-assign]  # pylint: disable=protected-access
     monkeypatch.setattr(app.state, "session_manager", _Manager(sess), raising=False)
-    r = api(_Manager(sess)).put(f"/api/v1/sessions/{SID}/document",
-                                json={"text": "theory T imports Main begin\n", "report": True},
-                                headers=LEASE)
+    r = api(_Manager(sess)).put(
+        f"/api/v1/sessions/{SID}/document",
+        json={"text": "theory T imports Main begin\n", "report": True},
+        headers=LEASE,
+    )
     assert r.status_code == 200, r.text
     assert r.json()["report"]["commands"][0]["kind"] == "mine"
 
@@ -93,8 +96,9 @@ def test_the_document_route_reports_what_its_own_load_produced(api, monkeypatch)
 # - goals_at_line / command_at_line read-only line queries: Session-level parsing
 #   and pass-through of the backend JSON, response-model defaults
 
-_CLEAN = SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: '["ok"]',
-                         total_output=lambda: "")
+_CLEAN = SimpleNamespace(
+    messages_json=lambda: "[]", statuses_json=lambda: '["ok"]', total_output=lambda: ""
+)
 
 
 class _EmptySource:
@@ -221,9 +225,7 @@ def test_document_load_requires_thy_name_with_imports():
     with pytest.raises(ValidationError):
         DocumentLoadRequest(text="lemma True by simp", imports=["Main"])
     # ... and accepts it when thy_name is given
-    req = DocumentLoadRequest(
-        text="lemma True by simp", imports=["Main"], thy_name="Scratch"
-    )
+    req = DocumentLoadRequest(text="lemma True by simp", imports=["Main"], thy_name="Scratch")
     assert req.thy_name == "Scratch"
 
 
@@ -237,9 +239,7 @@ def test_document_load_full_file_mode_ok():
 
 def test_load_document_resets_backend_and_derives_theory_name():
     session = _make_session()
-    result = session.load_document(
-        "theory Foo imports Main begin\nlemma True by simp\nend"
-    )
+    result = session.load_document("theory Foo imports Main begin\nlemma True by simp\nend")
     assert session.backend.raw.reset_calls == 0  # a pristine backend is not reset
     assert session.backend.raw.entered == ["Foo"]
     assert session.entered_thy == "Foo"
@@ -269,9 +269,7 @@ def test_load_document_without_header_or_name_errors():
 
 def test_load_document_with_imports_builds_header_server_side():
     session = _make_session()
-    result = session.load_document(
-        "lemma True by simp", thy_name="Scratch", imports=["Main"]
-    )
+    result = session.load_document("lemma True by simp", thy_name="Scratch", imports=["Main"])
     assert result.success
     assert session.entered_thy == "Scratch"
     # header stepped first, then the body
@@ -351,12 +349,8 @@ def test_verify_chunk_report_preserves_command_range():
 
 
 def test_command_range_mapped_when_present():
-    rng = _parse_command_range(
-        {"start": {"line": 3, "col": 1}, "end": {"line": 3, "col": 22}}
-    )
-    assert rng == CommandRange(
-        start=Position(line=3, col=1), end=Position(line=3, col=22)
-    )
+    rng = _parse_command_range({"start": {"line": 3, "col": 1}, "end": {"line": 3, "col": 22}})
+    assert rng == CommandRange(start=Position(line=3, col=1), end=Position(line=3, col=22))
     cmd = CommandStatus(index=1, line=3, kind="lemma", status="failed", range=rng)
     assert cmd.range.start.line == 3
     assert cmd.range.end.col == 22
@@ -366,8 +360,10 @@ def test_command_range_absent_or_malformed_tolerated():
     assert _parse_command_range(None) is None
     assert _parse_command_range("bogus") is None
     assert _parse_command_range({"start": {"line": 1, "col": 1}}) is None
-    assert _parse_command_range({"start": {"line": "x", "col": 1},
-                                 "end": {"line": 1, "col": 2}}) is None
+    assert (
+        _parse_command_range({"start": {"line": "x", "col": 1}, "end": {"line": 1, "col": 2}})
+        is None
+    )
     # CommandStatus itself defaults to range=None when the backend omits it.
     cmd = CommandStatus(index=0, line=1, kind="theory", status="ok")
     assert cmd.range is None
@@ -378,6 +374,7 @@ def test_command_range_absent_or_malformed_tolerated():
 # (G27), a load's rejected header says the document was reset (G13), a timeout must be positive
 # (G36), a Java error keeps only Isabelle's line (G25), and every step, chunk and document outcome
 # has its state and retry (outcomes.py).
+
 
 def test_g13_a_rejected_header_after_a_reset_says_the_document_is_empty() -> None:
     exc = SessionError(error=f"{HEADER_FAILED_PREFIX}: Failed to import theory: Mainn")
@@ -390,6 +387,7 @@ def test_g13_a_rejected_header_after_a_reset_says_the_document_is_empty() -> Non
 # (G18); a lost session ends the job as an error, not as a cancellation, and says whose session
 # it was (G19); every fill row has a reason (G30); a document load whose reset fails discards the
 # session and says so (G21).
+
 
 def test_g21_a_load_whose_reset_fails_discards_the_session() -> None:
     from tests.smallstep.test_document_sync import _DOC_V1, _make_session  # pylint: disable=import-outside-toplevel
@@ -412,21 +410,30 @@ def test_g21_a_load_whose_reset_fails_discards_the_session() -> None:
 
 # ----- F14: enter_theory with imports on a theory that already holds text -------------------------
 
+
 def _entering(node: str) -> Any:
     import uuid  # pylint: disable=import-outside-toplevel
     from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
 
     from server.app.smallstep.session import _Isabelle_Session  # pylint: disable=import-outside-toplevel
 
-    ok = SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: '["ok"]', total_output=lambda: "",
-                         in_node=lambda: True, inserted=lambda: True, timed_out=lambda: False)
+    ok = SimpleNamespace(
+        messages_json=lambda: "[]",
+        statuses_json=lambda: '["ok"]',
+        total_output=lambda: "",
+        in_node=lambda: True,
+        inserted=lambda: True,
+        timed_out=lambda: False,
+    )
 
     class _Raw:
         def __init__(self) -> None:
             self.node, self.steps = node, []
 
         def enter_thy(self, name: str) -> Any:
-            return SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: "[]", total_output=lambda: "")
+            return SimpleNamespace(
+                messages_json=lambda: "[]", statuses_json=lambda: "[]", total_output=lambda: ""
+            )
 
         def get_source(self) -> Any:
             return SimpleNamespace(total_output=lambda: self.node)
@@ -450,8 +457,13 @@ def _entering(node: str) -> Any:
                 fut.set_exception(e)
             return fut
 
-    return _Isabelle_Session(session_id=uuid.uuid4(), session_theories=["Main"], session_field="HOL",
-                             backend=_Backend(), dependency_key="k")
+    return _Isabelle_Session(
+        session_id=uuid.uuid4(),
+        session_theories=["Main"],
+        session_field="HOL",
+        backend=_Backend(),
+        dependency_key="k",
+    )
 
 
 def test_f14_a_fresh_theory_gets_its_header_rolled_back_on_failure_in_both_modes() -> None:
@@ -466,9 +478,16 @@ def test_f14_the_same_header_again_is_a_no_op() -> None:
     assert s.backend.raw.steps == []
 
 
-@pytest.mark.parametrize("node", ["theory Foo imports Main begin\nlemma a: True by simp",
-                                  'theory Foo imports "HOL-Library.Multiset" begin'])
-def test_f14_a_theory_that_holds_other_text_is_refused_before_anything_is_inserted(node: str) -> None:
+@pytest.mark.parametrize(
+    "node",
+    [
+        "theory Foo imports Main begin\nlemma a: True by simp",
+        'theory Foo imports "HOL-Library.Multiset" begin',
+    ],
+)
+def test_f14_a_theory_that_holds_other_text_is_refused_before_anything_is_inserted(
+    node: str,
+) -> None:
     from server.app.errors import Refused  # pylint: disable=import-outside-toplevel
 
     s = _entering(node)
@@ -485,6 +504,7 @@ def test_f14_a_theory_that_holds_other_text_is_refused_before_anything_is_insert
 # tests of G5 are in tests/test_full_operation_fixes.py; the arbiter's tests (G1's other half, G2)
 # are in the evaluation repository.
 
+
 def test_g6_a_reset_load_s_output_does_not_say_the_document_is_unchanged(api, monkeypatch) -> None:  # noqa: F811
     """Re-audit z4 P1: a timed-out `report: false` load answered `state: reset`, but its `output`
     (the step's own text) still ended "rolled back, the document is unchanged"."""
@@ -495,16 +515,34 @@ def test_g6_a_reset_load_s_output_does_not_say_the_document_is_unchanged(api, mo
 
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", True)
     s = _session()
-    step_output = ("proof (prove)\ngoal (1 subgoal):\n 1. True\ntheorem a: True\n*** Command timed out "
-                   "after 5000 ms (still running) — rolled back, the document is unchanged; retry with a "
-                   "larger timeout")
+    step_output = (
+        "proof (prove)\ngoal (1 subgoal):\n 1. True\ntheorem a: True\n*** Command timed out "
+        "after 5000 ms (still running) — rolled back, the document is unchanged; retry with a "
+        "larger timeout"
+    )
     s.load_document = lambda *a, **k: SimpleNamespace(  # type: ignore[method-assign]
-        success=False, output=step_output, error="Command timed out after 5000 ms", timed_out=True,
-        inserted=True, in_node=False, execution_time=5.0)
+        success=False,
+        output=step_output,
+        error="Command timed out after 5000 ms",
+        timed_out=True,
+        inserted=True,
+        in_node=False,
+        execution_time=5.0,
+    )
     s.last_chunk_report = None
-    body = api(_Manager(s)).put(f"/api/v1/sessions/{SID}/document", headers=LEASE, json={
-        "text": 'theory T imports Main begin\nlemma a: "True" by (sleep 9)', "timeout": 5,
-        "report": False}).json()
+    body = (
+        api(_Manager(s))
+        .put(
+            f"/api/v1/sessions/{SID}/document",
+            headers=LEASE,
+            json={
+                "text": 'theory T imports Main begin\nlemma a: "True" by (sleep 9)',
+                "timeout": 5,
+                "report": False,
+            },
+        )
+        .json()
+    )
     assert (body["state"], body["retry"]) == ("reset", "larger_timeout"), body
     assert "unchanged" not in body["output"] and "empty" in body["output"], body["output"]
     assert body["output"].startswith("proof (prove)"), body["output"]  # the rest is kept

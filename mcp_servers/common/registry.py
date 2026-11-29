@@ -45,9 +45,7 @@ class Entry:  # pylint: disable=too-many-instance-attributes
     lease_expires_at: Optional[float] = None
     rss_mb: Optional[float] = None
     heap_mb: Optional[float] = None
-    sledgehammer_mb: Optional[float] = (
-        None  # solvers of a running sledgehammer/fill step
-    )
+    sledgehammer_mb: Optional[float] = None  # solvers of a running sledgehammer/fill step
     state: str = "active"  # active | gone (no longer listed by the server)
 
     @property

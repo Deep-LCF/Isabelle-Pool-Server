@@ -3,6 +3,7 @@ its bounded wait, then Poly/ML's lines, so a memory exit Isabelle delivered with
 when the code is 1 (Poly/ML's own exit code) and no exit line is there yet, the lines are read
 once more after a short bound (as containerd reads its OOM record again after the exit). The
 lines reach the JVM on Isabelle's dispatcher thread, after the ``Terminated`` phase is set."""
+
 from __future__ import annotations
 
 import time
@@ -20,8 +21,10 @@ def _dies(world: W.World, rc: int, late: Any, delay: float) -> Any:
     def step(*_a: Any, **_k: Any) -> Any:
         world.late_lines, world.late_delay = list(late), delay
         world.cur.die(rc)
-        return SmallStepExecuteResult(success=False, output="", subgoals=[], execution_time=0.1,
-                                      error="Interrupt")
+        return SmallStepExecuteResult(
+            success=False, output="", subgoals=[], execution_time=0.1, error="Interrupt"
+        )
+
     return step
 
 
@@ -37,15 +40,17 @@ def _step(api: Any, monkeypatch: Any, rc: int, late: Any, delay: float) -> Any:
 
 
 @pytest.mark.parametrize("delay", [0.0, 0.1], ids=["with_the_end", "after_the_end"])
-def test_poly_mls_exit_line_delivered_after_the_end_is_read(api: Any, monkeypatch: Any,
-                                                           delay: float) -> None:
+def test_poly_mls_exit_line_delivered_after_the_end_is_read(
+    api: Any, monkeypatch: Any, delay: float
+) -> None:
     body, _took, _world = _step(api, monkeypatch, 1, [W.ROS, W.FTR], delay)
     assert body["error"] == "memory_pressure" and W.FTR in body["detail"], body
     assert body["memory_cause"] == "poly_ml_out_of_store" and body["state"] == "discarded", body
 
 
-def test_a_code_1_with_no_exit_line_is_read_twice_within_its_bound(api: Any,
-                                                                  monkeypatch: Any) -> None:
+def test_a_code_1_with_no_exit_line_is_read_twice_within_its_bound(
+    api: Any, monkeypatch: Any
+) -> None:
     body, took, world = _step(api, monkeypatch, 1, [], 0.0)
     assert body["error_kind"] == "prover_died" and "Return code: 1 (ERROR)" in body["error"], body
     assert world.calls["store_lines_since"] == 2, world.calls  # once, then once more

@@ -22,10 +22,14 @@ from .support import Api
 
 pytestmark = pytest.mark.permissive  # ML in the text
 
-WAIT = ("let val t0 = Time.now () fun loop () = if Time.< (Time.- (Time.now (), t0), "
-        "Time.fromMilliseconds 500) then loop () else () in loop () end")
-FORGE = ("ML ‹(TextIO.output (TextIO.stdErr, \"Run out of store - interrupting threads\\n\"); "
-         f"TextIO.flushOut TextIO.stdErr; {WAIT}; error \"a step that fails after the line\")›")
+WAIT = (
+    "let val t0 = Time.now () fun loop () = if Time.< (Time.- (Time.now (), t0), "
+    "Time.fromMilliseconds 500) then loop () else () in loop () end"
+)
+FORGE = (
+    'ML ‹(TextIO.output (TextIO.stdErr, "Run out of store - interrupting threads\\n"); '
+    f'TextIO.flushOut TextIO.stdErr; {WAIT}; error "a step that fails after the line")›'
+)
 
 
 def _memory(api: Api) -> Dict[str, Any]:
@@ -35,8 +39,9 @@ def _memory(api: Api) -> Dict[str, Any]:
 
 
 def _actions(body: Dict[str, Any], kind: str, sid: str) -> List[Dict[str, Any]]:
-    return [a for a in body["safety_net"]["actions"]
-            if a["kind"] == kind and a.get("session_id") == sid]
+    return [
+        a for a in body["safety_net"]["actions"] if a["kind"] == kind and a.get("session_id") == sid
+    ]
 
 
 def test_f7_a_line_on_the_provers_stderr_reaches_the_listener(api: Api) -> None:
@@ -53,4 +58,4 @@ def test_f7_a_line_on_the_provers_stderr_reaches_the_listener(api: Api) -> None:
         lines = _actions(_memory(api), "out_of_store", s.sid)
         assert lines and lines[0]["line"].startswith("Run out of store"), lines
         assert lines[0]["line_at"] is not None and lines[0]["line_at"] >= t0 - 1, lines
-        assert s.command("lemma \"True\" by simp")["success"]  # the session goes on
+        assert s.command('lemma "True" by simp')["success"]  # the session goes on

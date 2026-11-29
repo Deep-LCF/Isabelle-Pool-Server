@@ -1,14 +1,24 @@
 """Execution: small-step commands, verify_chunk, whole-document load, theory
 entry, the lease-free big-step build, and the stateless header parser."""
+
 import asyncio
 from typing import Any, Optional
 
 from fastapi import APIRouter, Request
 
 from server.app.core.config import Logging
-from server.app.errors import (PROVER_ENDED, BackendRunningTimeout, HeaderTimedOut,
-                               ImportsNotCovered, ProverEnded, Refused, Retry, SessionError,
-                               SessionPoisoned, State)
+from server.app.errors import (
+    PROVER_ENDED,
+    BackendRunningTimeout,
+    HeaderTimedOut,
+    ImportsNotCovered,
+    ProverEnded,
+    Refused,
+    Retry,
+    SessionError,
+    SessionPoisoned,
+    State,
+)
 from server.app.core.validate import validate_import_name
 from server.app.core.logging import get_logger, logging_context
 from server.app.gateway.backend_waits import (
@@ -17,8 +27,11 @@ from server.app.gateway.backend_waits import (
     read_wait_s,
 )
 from server.app.errors import ERROR_KIND_PROBE_FAILED, ERROR_KIND_SESSION_POISONED
-from server.app.smallstep.import_coverage import (as_header_failed, is_header_failure,
-                                                  uncovered_imports)
+from server.app.smallstep.import_coverage import (
+    as_header_failed,
+    is_header_failure,
+    uncovered_imports,
+)
 from server.app.memory import memory_error
 from server.app.strict import strict_steps
 from server.app.smallstep.session_ops import op_wait_s, run_op
@@ -26,9 +39,21 @@ from server.app.errors import ERROR_KIND_MEMORY, GatewayUnavailable
 from server.app.smallstep.theory_parsing import read_header
 
 from ..outcomes import (
-    KEPT_NOTE, KEPT_RUNNING_NOTE, RESET_EMPTY_TEXT, RESET_OUTPUT,
-    RESET_TIMEOUT_TEXT, STEP_UNCHANGED, bigstep_outcome, chunk_failure_text, chunk_outcome,
-    document_outcome, ended_fields, enter_note, session_note, step_outcome)
+    KEPT_NOTE,
+    KEPT_RUNNING_NOTE,
+    RESET_EMPTY_TEXT,
+    RESET_OUTPUT,
+    RESET_TIMEOUT_TEXT,
+    STEP_UNCHANGED,
+    bigstep_outcome,
+    chunk_failure_text,
+    chunk_outcome,
+    document_outcome,
+    ended_fields,
+    enter_note,
+    session_note,
+    step_outcome,
+)
 from ..deps import EditingSession, LeasedSession, SessionManagerDep, get_session_manager
 from server.app.memory import prover_records
 from server.app.memory.timeout_facts import timeout_facts
@@ -59,23 +84,34 @@ router = APIRouter(tags=["execution"])
 logger = get_logger(__name__)
 
 
-async def header_answer(session_manager: Any, session: Any, exc: SessionError,
-                        got: prover_records.StoreRead, what: str, reset: bool) -> SessionError:
+async def header_answer(
+    session_manager: Any,
+    session: Any,
+    exc: SessionError,
+    got: prover_records.StoreRead,
+    what: str,
+    reset: bool,
+) -> SessionError:
     """The answer for a server-built theory header that failed, for the theory entry and the
     document load alike (``reset``: the load reset the document before its header). Poly/ML's
     out-of-store line since the call began (read in the call's operation, ``got``) makes it the
     memory error (503); else Isabelle's refusal (422) or the header step's own timeout (504, with
     the facts every timed-out answer carries); an unreadable record is said so."""
     if got.line is not None:
-        return await memory_error.failed(session_manager, what=what, session=session,
-                                         state=State.RESET if reset else State.ROLLED_BACK,
-                                         error_text=got.line)
+        return await memory_error.failed(
+            session_manager,
+            what=what,
+            session=session,
+            state=State.RESET if reset else State.ROLLED_BACK,
+            error_text=got.line,
+        )
     if not got.readable:
         exc.error = f"{exc.error}; {prover_records.UNREAD_STORE}"
     refused = as_header_failed(exc, reset=reset)
     if isinstance(refused, HeaderTimedOut):
-        refused = refused.with_facts(await timeout_facts(
-            session_manager, session, Retry.LARGER_TIMEOUT.value))
+        refused = refused.with_facts(
+            await timeout_facts(session_manager, session, Retry.LARGER_TIMEOUT.value)
+        )
     return refused
 
 
@@ -93,23 +129,35 @@ async def execute_command(
 
     def step() -> Any:  # a memory error: the step is undone in its own operation
         out, verdict = strict_steps.guarded(
-            session, request.command,
+            session,
+            request.command,
             lambda: run_with_memory_hooks(
                 lambda: session.execute_command(request.command, request.timeout),
-                session, session_manager, Call("a step", reports=True)),
-            kept=lambda out: bool(getattr(out[0], "success", False)), ran=lambda out: out[1] is None,
+                session,
+                session_manager,
+                Call("a step", reports=True),
+            ),
+            kept=lambda out: bool(getattr(out[0], "success", False)),
+            ran=lambda out: out[1] is None,
             ok=lambda out: bool(getattr(out[0], "success", False)),
-            in_node=lambda out: bool(getattr(out[0], "in_node", False)))
-        return out, verdict, memory_error.step_undone(session, out, verdict,
-                                                      since=window(session))
+            in_node=lambda out: bool(getattr(out[0], "in_node", False)),
+        )
+        return out, verdict, memory_error.step_undone(session, out, verdict, since=window(session))
 
     try:
-        (result, override), verdict, memory = await run_op(session, step, op_wait_s(request.timeout))
+        (result, override), verdict, memory = await run_op(
+            session, step, op_wait_s(request.timeout)
+        )
     except ProverEnded as ended:
         return CommandResponse(**ended_fields(ended), subgoals=[])
     if memory.line is not None:  # 503: this call's own memory error (Poly/ML's line)
-        raise await memory_error.failed(session_manager, what="a step", state=memory.state,
-                                        error_text=memory.line, session=session)
+        raise await memory_error.failed(
+            session_manager,
+            what="a step",
+            state=memory.state,
+            error_text=memory.line,
+            session=session,
+        )
     logger.info(
         "command finished success=%s execution_time=%s",
         getattr(result, "success", False),
@@ -132,10 +180,14 @@ async def execute_command(
         used_sorry=verdict.used_sorry,
         oracles=verdict.oracles,
         failed_proofs=strict_steps.failed_proofs(verdict),
-        state=state, retry=retry,
-        note=memory_error.with_unread(session_note(
-            session, state, retry, KEPT_NOTE if state == State.KEPT.value else verdict.note),
-            memory.unread),
+        state=state,
+        retry=retry,
+        note=memory_error.with_unread(
+            session_note(
+                session, state, retry, KEPT_NOTE if state == State.KEPT.value else verdict.note
+            ),
+            memory.unread,
+        ),
         **await timeout_facts(session_manager, session, retry),
     )
 
@@ -151,24 +203,41 @@ async def verify_chunk(
         request.timeout,
         preview(request.chunk, Logging.COMMAND_PREVIEW_CHARS),
     )
+
     def chunk_kept(out: Any) -> bool:  # a failing chunk was rolled back by the backend
         rep = (out[0] or {}).get("report", {}) or {}
         return bool(rep.get("success")) and not rep.get("error")
 
     def chunk() -> Any:  # Poly/ML's line of a failed chunk, in the hooks' window
         out, verdict = strict_steps.guarded(
-            session, request.chunk,
+            session,
+            request.chunk,
             lambda: run_with_memory_hooks(
                 lambda: session.verify_chunk(request.chunk, request.timeout),
-                session, session_manager, Call("a chunk", reports=True)),
-            kept=chunk_kept, ran=lambda out: out[1] is None, ok=chunk_kept,
-            own_sorry=lambda out: bool(((out[0] or {}).get("report") or {}).get("used_sorry")))
+                session,
+                session_manager,
+                Call("a chunk", reports=True),
+            ),
+            kept=chunk_kept,
+            ran=lambda out: out[1] is None,
+            ok=chunk_kept,
+            own_sorry=lambda out: bool(((out[0] or {}).get("report") or {}).get("used_sorry")),
+        )
         failed = not (out[1] or chunk_kept(out))
-        return out, verdict, (prover_records.read_store(session, window(session)) if failed
-                              else prover_records.StoreRead())
+        return (
+            out,
+            verdict,
+            (
+                prover_records.read_store(session, window(session))
+                if failed
+                else prover_records.StoreRead()
+            ),
+        )
 
     try:
-        (result, override), verdict, memory = await run_op(session, chunk, op_wait_s(request.timeout))
+        (result, override), verdict, memory = await run_op(
+            session, chunk, op_wait_s(request.timeout)
+        )
     except ProverEnded as ended:
         return ChunkVerifyResponse(**ended_fields(ended), commands=[], timed_out=False)
     report = (result or {}).get("report", {}) or {}
@@ -180,8 +249,10 @@ async def verify_chunk(
             kind=str(c.get("kind", "")),
             status=str(c.get("status", "unprocessed")),
             range=parse_command_range(c.get("range")),
-            messages=[CommandMessage(sev=str(m.get("sev", "")), text=str(m.get("text", "")))
-                      for m in (c.get("messages", []) or [])],
+            messages=[
+                CommandMessage(sev=str(m.get("sev", "")), text=str(m.get("text", "")))
+                for m in (c.get("messages", []) or [])
+            ],
         )
         for c in (report.get("commands", []) or [])
     ]
@@ -194,8 +265,13 @@ async def verify_chunk(
     # A report `error` fails the chunk even when every command is ok: a post-report probe
     # failed and the chunk was rolled back. Without this a discarded chunk would read as
     # proved.
-    success = ((not timed_out) and len(commands) > 0 and all(c.status == "ok" for c in commands)
-               and not report.get("error") and bool(report.get("success", True)))
+    success = (
+        (not timed_out)
+        and len(commands) > 0
+        and all(c.status == "ok" for c in commands)
+        and not report.get("error")
+        and bool(report.get("success", True))
+    )
     error_text = report.get("error") or first_error_text(report.get("commands"))
     if report.get("state_unknown") and not override:  # rollback failed too: discard
         await asyncio.to_thread(discard_state_unknown, session, session_manager, "verify_chunk")
@@ -208,15 +284,31 @@ async def verify_chunk(
     error_kind = override
     state, retry = chunk_outcome(success, report, override)
     if memory.line is not None and not success and not override:  # the backend rolled it back: 503
-        raise await memory_error.failed(session_manager, what="a chunk", session=session,
-                                        state=State(state or "rolled_back"), error_text=memory.line)
-    chunk_error = override_error(override, report.get("error") or (  # a failure says why
-        None if success else chunk_failure_text(report, error_text)))
+        raise await memory_error.failed(
+            session_manager,
+            what="a chunk",
+            session=session,
+            state=State(state or "rolled_back"),
+            error_text=memory.line,
+        )
+    chunk_error = override_error(
+        override,
+        report.get("error")
+        or (  # a failure says why
+            None if success else chunk_failure_text(report, error_text)
+        ),
+    )
     if override == ERROR_KIND_SESSION_POISONED and chunk_error and POISONED_TEXT not in chunk_error:
         chunk_error = f"{chunk_error}; {POISONED_TEXT}"  # the session was discarded
     logger.info(
         "verify_chunk done success=%s proof_open=%s pending_qed=%s used_sorry=%s timed_out=%s commands=%s stuck_line=%s",
-        success, proof_open, pending_qed, used_sorry, timed_out, len(commands), stuck_line,
+        success,
+        proof_open,
+        pending_qed,
+        used_sorry,
+        timed_out,
+        len(commands),
+        stuck_line,
     )
     return ChunkVerifyResponse(
         success=success,
@@ -231,8 +323,11 @@ async def verify_chunk(
         failed_proofs=strict_steps.failed_proofs(verdict),
         error=chunk_error,
         error_kind=error_kind,
-        state=state, retry=retry, note=memory_error.with_unread(
-            session_note(session, state, retry, verdict.note), not memory.readable),
+        state=state,
+        retry=retry,
+        note=memory_error.with_unread(
+            session_note(session, state, retry, verdict.note), not memory.readable
+        ),
         **await timeout_facts(session_manager, session, retry),
     )
 
@@ -254,42 +349,69 @@ async def load_document(
         request.report,
         preview(request.text, Logging.COMMAND_PREVIEW_CHARS),
     )
+
     def load_and_report() -> Any:  # the report is read inside the operation
         try:
-            out = run_with_memory_hooks(lambda: session.load_document(
-                request.text, request.thy_name, request.imports, request.timeout, request.report,
-            ), session, session_manager, Call("a document load", reports=True))
+            out = run_with_memory_hooks(
+                lambda: session.load_document(
+                    request.text,
+                    request.thy_name,
+                    request.imports,
+                    request.timeout,
+                    request.report,
+                ),
+                session,
+                session_manager,
+                Call("a document load", reports=True),
+            )
         except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked
             strict_steps.ran_unchecked(session, exc)
         except SessionError as exc:  # its server-built header failed, after the load's reset
             if not is_header_failure(exc):
                 raise
-            return None, None, None, (exc, prover_records.read_store(session, window(session))), None
+            return (
+                None,
+                None,
+                None,
+                (exc, prover_records.read_store(session, window(session))),
+                None,
+            )
         rep = (session.last_chunk_report or {}).get("report")
-        memory = memory_error.load_undone(session, out, rep,
-                                          since=window(session))
+        memory = memory_error.load_undone(session, out, rep, since=window(session))
         if memory.line is not None:  # Poly/ML's line: reset, 503
             return out, rep, session.entered_thy, memory.line, memory
-        verdict = (strict_steps.check_document(  # the door and the walk, after the load
-            session, own_sorry=bool((rep or {}).get("used_sorry")),
-            ok=bool(getattr(out[0], "success", False)),
-            timed_out=bool((rep or {}).get("timed_out")))  # strict: reset, never kept
-            if out[1] is None else strict_steps.Verdict(used_sorry=True, oracles=None))
+        verdict = (
+            strict_steps.check_document(  # the door and the walk, after the load
+                session,
+                own_sorry=bool((rep or {}).get("used_sorry")),
+                ok=bool(getattr(out[0], "success", False)),
+                timed_out=bool((rep or {}).get("timed_out")),
+            )  # strict: reset, never kept
+            if out[1] is None
+            else strict_steps.Verdict(used_sorry=True, oracles=None)
+        )
         return out, rep, session.entered_thy, verdict, memory
 
     try:
         out, report, theory, verdict, memory = await run_op(  # a load resets by itself
-            session, load_and_report, op_wait_s(request.timeout), resets=True)
+            session, load_and_report, op_wait_s(request.timeout), resets=True
+        )
     except ProverEnded as ended:
         return DocumentLoadResponse(**ended_fields(ended), theory=request.thy_name or "")
     if out is None:  # its header failed: the theory entry's answer, after the load's reset
         refused, got = verdict
-        raise await header_answer(session_manager, session, refused, got, "a document load",
-                                  reset=True) from None
+        raise await header_answer(
+            session_manager, session, refused, got, "a document load", reset=True
+        ) from None
     result, override = out
     if isinstance(verdict, str):  # out of memory: the document was reset
-        raise await memory_error.failed(session_manager, what="a document load",
-                                             state=State.RESET, error_text=verdict, session=session)
+        raise await memory_error.failed(
+            session_manager,
+            what="a document load",
+            state=State.RESET,
+            error_text=verdict,
+            session=session,
+        )
     logger.info(
         "load_document finished success=%s execution_time=%s",
         getattr(result, "success", False),
@@ -321,10 +443,12 @@ async def load_document(
         oracles=verdict.oracles,
         failed_proofs=strict_steps.failed_proofs(verdict),
         report=report if request.report else None,
-        state=state, retry=retry,
+        state=state,
+        retry=retry,
         note=memory_error.with_unread(
             KEPT_RUNNING_NOTE if state == State.KEPT.value and kept_running else verdict.note,
-            memory.unread),
+            memory.unread,
+        ),
         **await timeout_facts(session_manager, session, retry),
     )
 
@@ -335,9 +459,15 @@ async def get_last_report(session: LeasedSession):
     (success or failure). 404 until the first verify_chunk. Cleared by
     load_document; NOT cleared by rollback/restore."""
     if session.last_chunk_report is None:
-        raise Refused(404, "no_report", "no verify_chunk report on this session: none was sent "
-                      "since the session started or since the last document load, which clears "
-                      "it", State.UNCHANGED, Retry.NEVER)
+        raise Refused(
+            404,
+            "no_report",
+            "no verify_chunk report on this session: none was sent "
+            "since the session started or since the last document load, which clears "
+            "it",
+            State.UNCHANGED,
+            Retry.NEVER,
+        )
     logger.debug("returning last verify_chunk report")
     return session.last_chunk_report
 
@@ -356,8 +486,13 @@ async def enter_theory(
     try:
         validate_import_name(theory_name)
     except ValueError as e:
-        raise Refused(422, "invalid_theory_name", f"{e}; nothing was entered", State.UNCHANGED,
-                      Retry.CHANGE_INPUT) from None
+        raise Refused(
+            422,
+            "invalid_theory_name",
+            f"{e}; nothing was entered",
+            State.UNCHANGED,
+            Retry.CHANGE_INPUT,
+        ) from None
     imports = request.imports if request else None
     logger.info("entering theory theory_name=%s imports=%s", theory_name, imports)
     if imports:  # the session's context is fixed at acquisition: refuse, not ignore
@@ -370,18 +505,26 @@ async def enter_theory(
         try:
             return run_with_memory_hooks(
                 lambda: session.enter_thy(theory_name, timeout=budget, imports=imports),
-                session, session_manager, Call("a theory entry"))[1], None
+                session,
+                session_manager,
+                Call("a theory entry"),
+            )[1], None
         except PROVER_ENDED:
             raise  # the hooks' judged answer
         except SessionError as exc:  # its server-built header failed, or a typed error
-            return None, (exc, prover_records.read_store(session, window(session))
-                          if is_header_failure(exc) else prover_records.StoreRead())
+            return None, (
+                exc,
+                prover_records.read_store(session, window(session))
+                if is_header_failure(exc)
+                else prover_records.StoreRead(),
+            )
 
     override, failed = await run_op(session, enter, op_wait_s(budget))
     if failed is not None:  # its header failed: the answer the document load gives too
         exc, got = failed
-        raise await header_answer(session_manager, session, exc, got, "a theory entry",
-                                  reset=False) from None
+        raise await header_answer(
+            session_manager, session, exc, got, "a theory entry", reset=False
+        ) from None
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why
         raise SessionPoisoned(POISONED_TEXT)
     answer = {"success": True, "message": f"Entered theory {theory_name}", "imports": imports}
@@ -403,8 +546,12 @@ async def execute_big_step(request: BigStepTheoryRequest, session_manager: Sessi
     error_kind = result.error_kind
     if error_kind == ERROR_KIND_MEMORY:  # no verdict: 503, this build's own memory error
         raise await memory_error.failed(  # killed while the OOM-kill count rose: the container
-            session_manager, what="a big-step build", state=State.UNCHANGED, error_text=result.error,
-            scope_hint="container")
+            session_manager,
+            what="a big-step build",
+            state=State.UNCHANGED,
+            error_text=result.error,
+            scope_hint="container",
+        )
     state, retry, note = bigstep_outcome(result.success, result.retry, error_kind)
     return CommandResponse(
         success=result.success,
@@ -415,8 +562,12 @@ async def execute_big_step(request: BigStepTheoryRequest, session_manager: Sessi
         execution_time=result.execution_time,
         mode=result.mode,
         theory_verified=result.theory_verified,
-        used_sorry=None, oracles=None, failed_proofs=None,  # no walk ran
-        state=state, retry=retry, note=note,
+        used_sorry=None,
+        oracles=None,
+        failed_proofs=None,  # no walk ran
+        state=state,
+        retry=retry,
+        note=note,
         **await timeout_facts(session_manager, None, retry),  # no session: the tier only
     )
 
@@ -432,11 +583,15 @@ async def parse_theory_header_endpoint(request: ParseTheoryHeaderRequest, http: 
     with logging_context():
         wait = read_wait_s(None, "enter_thy")
         try:
-            answer = await asyncio.wait_for(asyncio.to_thread(
-                session_manager.gateway_life.read_theory_header, request.text), wait)
+            answer = await asyncio.wait_for(
+                asyncio.to_thread(session_manager.gateway_life.read_theory_header, request.text),
+                wait,
+            )
         except asyncio.TimeoutError:
-            raise GatewayUnavailable(f"the gateway did not answer within {wait:.0f} s, so the "
-                                     "header was not read: retry after a few seconds") from None
+            raise GatewayUnavailable(
+                f"the gateway did not answer within {wait:.0f} s, so the "
+                "header was not read: retry after a few seconds"
+            ) from None
         header = read_header(answer)
         return ParseTheoryHeaderResponse(
             theory_name=header.name,

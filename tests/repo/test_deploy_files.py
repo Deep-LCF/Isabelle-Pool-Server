@@ -20,7 +20,9 @@ def test_compose_publishes_on_localhost_and_mounts_the_checkout_read_only() -> N
     assert len(ports) == 4 and all(p.startswith("127.0.0.1:") for p in ports), ports
     assert re.search(r"^\s*- \.:/app:ro\s*$", compose, re.M)
     for path in ("logs", "server/repl/lib", "server/repl/thys"):
-        assert re.search(rf"^\s*- \./{re.escape(path)}:/app/{re.escape(path)}\s", compose, re.M), path
+        assert re.search(rf"^\s*- \./{re.escape(path)}:/app/{re.escape(path)}\s", compose, re.M), (
+            path
+        )
     assert "ISABELLE_SERVER_HOST=0.0.0.0" in compose
     env_example = (ROOT / ".env.example").read_text(encoding="utf-8")
     assert re.search(r"^ISABELLE_SERVER_HOST=127\.0\.0\.1$", env_example, re.M)
@@ -36,8 +38,10 @@ def test_f5_the_turnkey_image_keeps_the_code_defaults_lease_age():
     """The turnkey image set 600 s while .env.example and the code say 7200 (round 2 fixes F5)."""
     import re  # noqa: PLC0415
     from pathlib import Path  # noqa: PLC0415
+
     root = Path(__file__).resolve().parents[2]
     from server.app.core.config import ServerSettings  # noqa: PLC0415
+
     code = str(ServerSettings.model_fields["MAX_LEASE_AGE"].default)
     for place in ("deploy/Dockerfile.export", ".env.example"):
         got = re.findall(r"ISABELLE_MAX_LEASE_AGE=(\d+)", (root / place).read_text())
@@ -49,6 +53,7 @@ def test_f5_the_turnkey_image_keeps_the_code_defaults_lease_age():
 # The evaluation side (F6, and G5's tests of F6 and F7) is in the evaluation repository.
 
 # ----- F8: every documented `docker run` of the server is reachable, and on this host only -------
+
 
 def _docker_runs(path: Any) -> list:
     """The `docker run` commands of a file: shell continuations (`\\`, and `\\\\` in a heredoc)
@@ -64,8 +69,11 @@ def test_f8_the_turnkey_run_lines_listen_inside_and_publish_on_this_host() -> No
     from pathlib import Path  # pylint: disable=import-outside-toplevel
 
     root = Path(__file__).resolve().parents[2]
-    files = [root / "deploy" / "export_turnkey.sh", root / "deploy" / "Dockerfile.export",
-             root / "docs" / "INSTALL_MANUAL.md"]
+    files = [
+        root / "deploy" / "export_turnkey.sh",
+        root / "deploy" / "Dockerfile.export",
+        root / "docs" / "INSTALL_MANUAL.md",
+    ]
     runs = [(f.name, r) for f in files for r in _docker_runs(f) if "8000" in r]
     assert len(runs) >= 3, runs
     for name, run in runs:

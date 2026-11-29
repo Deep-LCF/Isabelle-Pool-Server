@@ -18,6 +18,7 @@ The fake provers here are real process trees shaped like Isabelle's
 of the tree runs any more. The trees are read through psutil, so these tests run on any POSIX
 host; the ones that read a prover's start time (``procfs``) need Linux.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -63,13 +64,22 @@ class FakeProver:
     (``leader``, own session/group via setsid) -> ``poly`` -> a child."""
 
     def __init__(self, preexec_fn=None, outer_tail: str = "wait", extra_env=None):
-        env = dict(os.environ, FAKE_POLY_PY=sys.executable, FAKE_POLY_CODE=_STUBBORN_POLY,
-                   FAKE_SETSID=_SETSID, **(extra_env or {}))
+        env = dict(
+            os.environ,
+            FAKE_POLY_PY=sys.executable,
+            FAKE_POLY_CODE=_STUBBORN_POLY,
+            FAKE_SETSID=_SETSID,
+            **(extra_env or {}),
+        )
         self.outer = subprocess.Popen(
-            ["bash", "-c",
-             "\"$FAKE_POLY_PY\" -c \"$FAKE_SETSID\" "
-             f"bash -c '\"$FAKE_POLY_PY\" -c \"$FAKE_POLY_CODE\" & wait' & {outer_tail}"],
-            preexec_fn=preexec_fn, env=env,
+            [
+                "bash",
+                "-c",
+                '"$FAKE_POLY_PY" -c "$FAKE_SETSID" '
+                f'bash -c \'"$FAKE_POLY_PY" -c "$FAKE_POLY_CODE" & wait\' & {outer_tail}',
+            ],
+            preexec_fn=preexec_fn,
+            env=env,
         )
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
@@ -430,8 +440,9 @@ def test_gateway_terminate_ends_prover_trees_outside_its_group(monkeypatch):
     """The prover groups are not in the gateway's process group (setsid), so
     the group SIGTERM/SIGKILL left them running when the JVM died."""
     marker = uuid.uuid4().hex
-    fp = FakeProver(preexec_fn=os.setsid, outer_tail="sleep 600",
-                    extra_env={gw_mod.GATEWAY_MARK_KEY: marker})
+    fp = FakeProver(
+        preexec_fn=os.setsid, outer_tail="sleep 600", extra_env={gw_mod.GATEWAY_MARK_KEY: marker}
+    )
     try:
         monkeypatch.setattr(gw_mod.ReplBackendGatewayProcess, "TERMINATE_WAIT", 0.5)
         _gateway(fp.outer, marker).terminate()
@@ -445,8 +456,9 @@ def test_gateway_terminate_after_the_jvm_died_ends_adopted_provers(monkeypatch):
     by init and are no descendants of anything the server knows. They carry the
     gateway's marker, so terminate() still ends them."""
     marker = uuid.uuid4().hex
-    fp = FakeProver(preexec_fn=os.setsid, outer_tail="sleep 600",
-                    extra_env={gw_mod.GATEWAY_MARK_KEY: marker})
+    fp = FakeProver(
+        preexec_fn=os.setsid, outer_tail="sleep 600", extra_env={gw_mod.GATEWAY_MARK_KEY: marker}
+    )
     try:
         os.killpg(fp.outer.pid, signal.SIGKILL)  # the whole gateway group dies
         fp.outer.wait(timeout=5)
@@ -464,8 +476,11 @@ def test_gateway_terminate_spares_unmarked_processes(monkeypatch):
     recorded earlier, so a process that is not the gateway's (e.g. one that got
     a reused pid) is not touched — nor one of another gateway."""
     marker = uuid.uuid4().hex
-    other = FakeProver(preexec_fn=os.setsid, outer_tail="sleep 600",
-                       extra_env={gw_mod.GATEWAY_MARK_KEY: "another-gateway"})
+    other = FakeProver(
+        preexec_fn=os.setsid,
+        outer_tail="sleep 600",
+        extra_env={gw_mod.GATEWAY_MARK_KEY: "another-gateway"},
+    )
     unmarked = FakeProver(preexec_fn=os.setsid, outer_tail="sleep 600")
     dead = subprocess.Popen(["true"], preexec_fn=os.setsid)
     dead.wait()

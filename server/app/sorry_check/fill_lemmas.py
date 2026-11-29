@@ -76,7 +76,9 @@ class _RecordQuery(Protocol):  # pylint: disable=too-few-public-methods
     """The session's read of the facts' record (``fill.fill_queries.FillQueries``, a layer
     above)."""
 
-    def fact_records(self, budget_s: float, http_timeout: Optional[float] = None) -> Dict[str, Any]: ...
+    def fact_records(
+        self, budget_s: float, http_timeout: Optional[float] = None
+    ) -> Dict[str, Any]: ...
 
 
 def lemma_records(session: Any) -> Records:
@@ -94,13 +96,22 @@ def lemma_records(session: Any) -> Records:
     if not isinstance(raw, dict) or not raw.get("ok"):
         why = raw.get("error") if isinstance(raw, dict) else None
         return Records([], False, str(why or "Isabelle's record could not be read"))
-    facts = [Fact(str(f.get("name") or f.get("fact") or ""),
-                  f["index"] if isinstance(f.get("index"), int) else None,
-                  [str(o) for o in f.get("oracles") or []], [str(n) for n in f.get("rests_on") or []],
-                  None if f.get("error") is None else str(f["error"]))
-             for f in raw.get("facts") or [] if isinstance(f, dict)]
-    names = {s["index"]: [str(n) for n in s.get("names") or []]
-             for s in raw.get("statements") or [] if isinstance(s, dict) and isinstance(s.get("index"), int)}
+    facts = [
+        Fact(
+            str(f.get("name") or f.get("fact") or ""),
+            f["index"] if isinstance(f.get("index"), int) else None,
+            [str(o) for o in f.get("oracles") or []],
+            [str(n) for n in f.get("rests_on") or []],
+            None if f.get("error") is None else str(f["error"]),
+        )
+        for f in raw.get("facts") or []
+        if isinstance(f, dict)
+    ]
+    names = {
+        s["index"]: [str(n) for n in s.get("names") or []]
+        for s in raw.get("statements") or []
+        if isinstance(s, dict) and isinstance(s.get("index"), int)
+    }
     return Records(facts, bool(raw.get("complete")), None, names)
 
 
@@ -120,8 +131,14 @@ def statements(commands: List[Dict[str, Any]]) -> Optional[List[Statement]]:
     for k, c in enumerate(commands):
         if c.get("keyword_kind") != GOAL_KIND:
             continue
-        end = next((j for j in range(k + 1, len(commands))
-                    if str(commands[j].get("keyword_kind") or "").startswith(THEORY_KIND)), len(commands))
+        end = next(
+            (
+                j
+                for j in range(k + 1, len(commands))
+                if str(commands[j].get("keyword_kind") or "").startswith(THEORY_KIND)
+            ),
+            len(commands),
+        )
         out.append(Statement(k, int(c.get("i", -1)), int(c.get("line", 0) or 0), commands[k:end]))
     return out
 
@@ -129,9 +146,16 @@ def statements(commands: List[Dict[str, Any]]) -> Optional[List[Statement]]:
 def command_error(c: Dict[str, Any]) -> str:
     """A reported command's error: the first line of Isabelle's first error message, else its
     status."""
-    said = [str(m["text"]) for m in c.get("messages") or [] if m.get("sev") == "error" and m.get("text")]
-    return said[0].splitlines()[0] if said else (
-        f"its command {c.get('kind')} at line {c.get('line')} is {c.get('status') or 'not reported'}")
+    said = [
+        str(m["text"]) for m in c.get("messages") or [] if m.get("sev") == "error" and m.get("text")
+    ]
+    return (
+        said[0].splitlines()[0]
+        if said
+        else (
+            f"its command {c.get('kind')} at line {c.get('line')} is {c.get('status') or 'not reported'}"
+        )
+    )
 
 
 def _no_fact(s: Statement, names: Optional[List[str]], records: Records) -> Tuple[str, str]:
@@ -144,19 +168,27 @@ def _no_fact(s: Statement, names: Optional[List[str]], records: Records) -> Tupl
     if any(c.get("keyword_kind") == GIVEN_UP_KIND for c in s.commands):
         return FAILED_PROOF, "its proof was given up (`oops`), so Isabelle stored no fact"
     if not records.complete:
-        return READ_FAILED, "Isabelle's record of the text was incomplete, so IPS could not read this statement's"
+        return (
+            READ_FAILED,
+            "Isabelle's record of the text was incomplete, so IPS could not read this statement's",
+        )
     if names == []:
-        return UNNAMED, ("Isabelle stores no fact for an unnamed statement, so there is no record to read "
-                         "(name it to have it read)")
+        return UNNAMED, (
+            "Isabelle stores no fact for an unnamed statement, so there is no record to read "
+            "(name it to have it read)"
+        )
     if names is None:
         return READ_FAILED, "IPS could not read which names this statement binds"
-    return READ_FAILED, (f"Isabelle's record lists no fact named {', '.join(names)} (a concealed name, as in "
-                         "an `experiment` block, is not listed)")
+    return READ_FAILED, (
+        f"Isabelle's record lists no fact named {', '.join(names)} (a concealed name, as in "
+        "an `experiment` block, is not listed)"
+    )
 
 
 def _verdict(s: Statement, facts: List[Fact], records: Records) -> Dict[str, Any]:
-    sorry_lines = sorted({int(c.get("line", 0) or 0) for c in s.commands
-                          if c.get("kind") in SKIP_PROOF_COMMANDS})
+    sorry_lines = sorted(
+        {int(c.get("line", 0) or 0) for c in s.commands if c.get("kind") in SKIP_PROOF_COMMANDS}
+    )
     rests_on = sorted({n for f in facts for n in f.rests_on})
     oracles = {str(o) for f in facts for o in f.oracles}
     skip = any(o.rsplit(".", 1)[-1] == SORRY_ORACLE for o in oracles)
@@ -169,13 +201,24 @@ def _verdict(s: Statement, facts: List[Fact], records: Records) -> Dict[str, Any
     elif skip or sorry_lines:
         verdict = RESTS
     elif records.error:
-        verdict, cause, error = UNREADABLE, READ_FAILED, f"Isabelle's record could not be read ({records.error})"
+        verdict, cause, error = (
+            UNREADABLE,
+            READ_FAILED,
+            f"Isabelle's record could not be read ({records.error})",
+        )
     elif not facts:
         verdict = UNREADABLE
         cause, error = _no_fact(s, names, records)
-    return {"name": ", ".join(dict.fromkeys(names or [f.name for f in facts])) or None, "line": s.line,
-            "verdict": verdict, "cause": cause, "rests_on": rests_on, "sorry_lines": sorry_lines,
-            "oracles": other, "error": error}
+    return {
+        "name": ", ".join(dict.fromkeys(names or [f.name for f in facts])) or None,
+        "line": s.line,
+        "verdict": verdict,
+        "cause": cause,
+        "rests_on": rests_on,
+        "sorry_lines": sorry_lines,
+        "oracles": other,
+        "error": error,
+    }
 
 
 def verdicts(commands: List[Dict[str, Any]], records: Records) -> Optional[List[Dict[str, Any]]]:
@@ -184,5 +227,11 @@ def verdicts(commands: List[Dict[str, Any]], records: Records) -> Optional[List[
     stmts = statements(commands)
     if stmts is None:
         return None
-    return [_verdict(s, [f for f in records.facts if f.command in {int(c.get("i", -1)) for c in s.commands}],
-                     records) for s in stmts]
+    return [
+        _verdict(
+            s,
+            [f for f in records.facts if f.command in {int(c.get("i", -1)) for c in s.commands}],
+            records,
+        )
+        for s in stmts
+    ]

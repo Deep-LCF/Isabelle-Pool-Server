@@ -14,6 +14,7 @@ members the pool or the LSP pool gives it, never a stand-in that lacks one.
 
 ``tests/repo/test_host_protocols.py`` checks each fake against its Protocols: every member, and
 every method's parameters, so a member a Protocol gains fails it until the fake has it."""
+
 from __future__ import annotations
 
 import threading
@@ -26,15 +27,16 @@ from server.app.memory.atp_attribution import AtpAttribution
 from server.app.memory.memory_monitor import MemoryMonitor, MemorySnapshot
 from server.app.memory.memory_policy import MemoryPolicy
 
-GIB = 1024 ** 3
+GIB = 1024**3
 
 
 class FakeMonitor(MemoryMonitor):
     """The memory monitor with a fixed reading: ``used`` of ``limit`` bytes (the tier follows
     the real thresholds) and the cgroup's OOM-kill count ``oom_kills`` (None: not readable)."""
 
-    def __init__(self, used: int = 1 * GIB, limit: int = 14 * GIB,
-                 oom_kills: Optional[int] = 0) -> None:
+    def __init__(
+        self, used: int = 1 * GIB, limit: int = 14 * GIB, oom_kills: Optional[int] = 0
+    ) -> None:
         super().__init__()
         self.used, self.limit, self.kills = used, limit, oom_kills
 
@@ -55,8 +57,9 @@ class FakeBackendFactory:
         self.backend = backend
         self.created: List[Tuple[str, str]] = []
 
-    def create_raw_backend(self, loaded_theories: Any, session_dirs: Any, field: str,
-                           tag: str) -> Any:
+    def create_raw_backend(
+        self, loaded_theories: Any, session_dirs: Any, field: str, tag: str
+    ) -> Any:
         self.created.append((field, tag))
         return self.backend if self.backend is not None else object()
 
@@ -112,11 +115,13 @@ class FakePool:  # pylint: disable=too-many-instance-attributes
         with self._lock:
             return list(self.sessions.items())
 
-    def idle_and_excess(self, size: Callable[[Any], int],
-                        adding: int = 1) -> Tuple[List[Tuple[Any, int]], int]:
+    def idle_and_excess(
+        self, size: Callable[[Any], int], adding: int = 1
+    ) -> Tuple[List[Tuple[Any, int]], int]:
         with self._lock:
-            idle = [(sid, size(s)) for sid, s in self.sessions.items()
-                    if not s.in_use and not s.leased]
+            idle = [
+                (sid, size(s)) for sid, s in self.sessions.items() if not s.in_use and not s.leased
+            ]
             return idle, self.pool_excess(adding)
 
     def pool_excess(self, adding: int = 1) -> int:
@@ -132,8 +137,9 @@ class FakePool:  # pylint: disable=too-many-instance-attributes
             return self.sessions.pop(sid)
 
     # HookHost, MemoryHost
-    def discard_dead(self, session_id: Any, reason: str = "prover_died",
-                     idle_only: bool = False) -> bool:
+    def discard_dead(
+        self, session_id: Any, reason: str = "prover_died", idle_only: bool = False
+    ) -> bool:
         with self._lock:
             sess = self.sessions.get(session_id)
             if sess is None or (idle_only and sess.in_use):
@@ -142,17 +148,22 @@ class FakePool:  # pylint: disable=too-many-instance-attributes
             del self.sessions[session_id]
             return True
 
-    def missing(self, sid: Any, lease_id: Optional[str] = None,
-                ran: bool = False) -> SessionNotFound:
+    def missing(
+        self, sid: Any, lease_id: Optional[str] = None, ran: bool = False
+    ) -> SessionNotFound:
         why = self.ended.get(sid)
         return SessionNotFound(f"no session {sid}" + (f": {why}" if why else ""))
 
     # FillHost
-    async def acquire_session(self, theories: Optional[List[str]] = None,
-                              field: Optional[str] = None, reuse_dirty: bool = True,
-                              task_group: Optional[str] = None,
-                              session_dirs: Optional[List[str]] = None,
-                              dependency_extra: Optional[str] = None) -> Tuple[Any, bool, str]:
+    async def acquire_session(
+        self,
+        theories: Optional[List[str]] = None,
+        field: Optional[str] = None,
+        reuse_dirty: bool = True,
+        task_group: Optional[str] = None,
+        session_dirs: Optional[List[str]] = None,
+        dependency_extra: Optional[str] = None,
+    ) -> Tuple[Any, bool, str]:
         if not self.free:
             raise RuntimeError("the fake pool has no session to hand out")
         sess = self.free.pop(0)

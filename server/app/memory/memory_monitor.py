@@ -180,9 +180,7 @@ ATP_EXCLUDED_COMMS = frozenset(
 )
 
 
-def gateway_descendants(
-    root_pid: int, exclude_pids: Iterable[int] = ()
-) -> List[Tuple[int, str]]:
+def gateway_descendants(root_pid: int, exclude_pids: Iterable[int] = ()) -> List[Tuple[int, str]]:
     """``(pid, name)`` of every descendant of ``root_pid`` (the gateway) outside the
     subtrees rooted at ``exclude_pids`` (the sessions' polys), the root left out. ML's
     bash goes through Scala, so the solvers hang off the JVM — `bash_process` runs each
@@ -211,9 +209,7 @@ def atp_rss(tree: Iterable[Tuple[int, str]]) -> Tuple[int, int]:
     return total, count
 
 
-def gateway_children_rss(
-    root_pid: int, exclude_pids: Iterable[int] = ()
-) -> Tuple[int, int]:
+def gateway_children_rss(root_pid: int, exclude_pids: Iterable[int] = ()) -> Tuple[int, int]:
     """``(bytes, count)`` of the gateway's descendants that are not plumbing
     (launcher/bash/JVM/bash_process) and not under a prover: the ATP and SMT
     solvers sledgehammer runs. Subtrees rooted at
@@ -236,8 +232,9 @@ def rss_tree(root_pids: Iterable[int]) -> Dict[int, Optional[int]]:
         if root not in procs:
             out[root] = None
             continue
-        out[root] = sum(process_tree.rss(pid) or 0
-                        for pid in [root, *process_tree.descendants(root, children)])
+        out[root] = sum(
+            process_tree.rss(pid) or 0 for pid in [root, *process_tree.descendants(root, children)]
+        )
     return out
 
 
@@ -272,9 +269,7 @@ class MemoryMonitor:  # pylint: disable=too-many-instance-attributes
             (_CG_V1_STAT, "total_inactive_file"),
         ):
             try:
-                with open(
-                    _in_own_cgroup(path, self.cgroup_dir), "r", encoding="utf-8"
-                ) as fh:
+                with open(_in_own_cgroup(path, self.cgroup_dir), "r", encoding="utf-8") as fh:
                     for line in fh:
                         if line.startswith(key + " "):
                             return int(line.split()[1])

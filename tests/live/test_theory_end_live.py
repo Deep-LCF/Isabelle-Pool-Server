@@ -14,14 +14,16 @@ from .support import Api
 ENDED = "theory already ended"
 
 BLOCKS: Dict[str, str] = {
-    "context": "context begin\nlemma in_ctx: \"True\" by simp\nend",
-    "locale": "locale L = fixes x :: nat\nbegin\nlemma in_loc: \"x = x\" by simp\nend",
-    "instantiation": ("datatype ips_col = IpsRed\ninstantiation ips_col :: zero\nbegin\n"
-                      "definition zero_ips_col :: ips_col where \"zero_ips_col = IpsRed\"\n"
-                      "instance ..\nend"),
-    "class": "class ips_c = fixes ips_f :: \"'a \\<Rightarrow> 'a\"\nbegin\nlemma in_cls: \"ips_f = ips_f\" by simp\nend",
+    "context": 'context begin\nlemma in_ctx: "True" by simp\nend',
+    "locale": 'locale L = fixes x :: nat\nbegin\nlemma in_loc: "x = x" by simp\nend',
+    "instantiation": (
+        "datatype ips_col = IpsRed\ninstantiation ips_col :: zero\nbegin\n"
+        'definition zero_ips_col :: ips_col where "zero_ips_col = IpsRed"\n'
+        "instance ..\nend"
+    ),
+    "class": 'class ips_c = fixes ips_f :: "\'a \\<Rightarrow> \'a"\nbegin\nlemma in_cls: "ips_f = ips_f" by simp\nend',
     "bundle": "bundle ips_b begin\ndeclare refl [simp]\nend",
-    "notepad": "notepad begin\nhave \"True\" by simp\nend",
+    "notepad": 'notepad begin\nhave "True" by simp\nend',
 }
 
 
@@ -56,5 +58,12 @@ def test_record_a_failed_block_opener(api: Api) -> None:
         opener = s.verify_chunk("context ips_nonexistent begin").json()
         closer = s.verify_chunk("end").json()
         after = s.post("commands", {"command": 'lemma w: "True" by simp', "timeout": 30}).json()
-        print("\nfailed opener:", opener.get("success"), "| end:", closer.get("success"),
-              "| step after:", after.get("success"), (after.get("error") or "")[:160])
+        print(
+            "\nfailed opener:",
+            opener.get("success"),
+            "| end:",
+            closer.get("success"),
+            "| step after:",
+            after.get("success"),
+            (after.get("error") or "")[:160],
+        )

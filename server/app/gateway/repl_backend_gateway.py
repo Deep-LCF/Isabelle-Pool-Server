@@ -26,7 +26,9 @@ logger = get_logger(__name__)
 # Locate the Scala gateway source RELATIVE TO THIS FILE (server/app/gateway/ → server/repl),
 # never via a hard-coded /app/repl: it must keep working wherever the repo is mounted.
 REPL_ROOT = Path(__file__).resolve().parents[2] / "repl"
-repl_gateway_path = REPL_ROOT / "src" / "main" / "scala" / "repl" / "gateway" / "repl_backend_gateway.scala"
+repl_gateway_path = (
+    REPL_ROOT / "src" / "main" / "scala" / "repl" / "gateway" / "repl_backend_gateway.scala"
+)
 isabelle_executable = Path(isabelle_env.isabelle_executable())
 
 # The per-start Py4J auth token and IPS's settings reach the gateway JVM as one JSON line
@@ -170,14 +172,22 @@ class ReplBackendGatewayEntry(Protocol):
     def alive(self) -> bool: ...
     def fatal_error(self) -> str: ...
     def get_repl_backend_tagged(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, tag: str, show_states: bool, enable_cache: bool, max_cache_size: int,
-        initial_thys: py4j.java_collections.JavaList[str], field: str, session_dirs: py4j.java_collections.JavaList[str],
+        self,
+        tag: str,
+        show_states: bool,
+        enable_cache: bool,
+        max_cache_size: int,
+        initial_thys: py4j.java_collections.JavaList[str],
+        field: str,
+        session_dirs: py4j.java_collections.JavaList[str],
     ) -> ReplBackend: ...
     def close_backend(self, tag: str) -> bool: ...
     # a theory header read by Isabelle's Thy_Header (no session); JSON
     def read_theory_header(self, text: str) -> str: ...
     def reap_fence(self) -> int: ...
-    def reap_backends(self, live: py4j.java_collections.JavaList[str], fence: int) -> py4j.java_collections.JavaList[str]: ...
+    def reap_backends(
+        self, live: py4j.java_collections.JavaList[str], fence: int
+    ) -> py4j.java_collections.JavaList[str]: ...
     def registered_backends(self) -> py4j.java_collections.JavaList[str]: ...
 
 
@@ -187,9 +197,11 @@ def gateway_jvm_options(log_dir: Path) -> "list[str]":
     other JVMs' GC logs, does not reach it) and ZGC's uncommit delay
     (``ISABELLE_GATEWAY_UNCOMMIT_DELAY_S``), so the heap the JVM frees itself goes back to the OS
     soon. IPS never asks the JVM to collect (``docs/MEMORY.md``, "No GC lever")."""
-    return [f"-J-XX:ZUncommitDelay={max(1, int(Memory.GATEWAY_UNCOMMIT_DELAY_S))}",
-            f"-J-Xlog:gc*:file={log_dir.resolve()}/gateway-jvm-gc.log:time,uptime,level,tags:"
-            "filecount=3,filesize=10M"]
+    return [
+        f"-J-XX:ZUncommitDelay={max(1, int(Memory.GATEWAY_UNCOMMIT_DELAY_S))}",
+        f"-J-Xlog:gc*:file={log_dir.resolve()}/gateway-jvm-gc.log:time,uptime,level,tags:"
+        "filecount=3,filesize=10M",
+    ]
 
 
 def exit_cause(rc: Optional[int]) -> str:
@@ -236,8 +248,11 @@ class ReplBackendGatewayProcess:
         # also after the JVM died and init adopted them): terminate() finds and
         # ends them by it, without the JVM and without trusting recorded pids.
         self.marker = uuid.uuid4().hex
-        logger.info("isabelle children inherit only %s; withheld from them: %s",
-                    ", ".join(isabelle_env.OS_BASICS), ", ".join(isabelle_env.withheld_names()))
+        logger.info(
+            "isabelle children inherit only %s; withheld from them: %s",
+            ", ".join(isabelle_env.OS_BASICS),
+            ", ".join(isabelle_env.withheld_names()),
+        )
         self.process = subprocess.Popen(
             [isabelle_executable, "scala", *gateway_jvm_options(log_dir), str(repl_gateway_path)],
             env=isabelle_env.child_env({GATEWAY_MARK_KEY: self.marker}),
@@ -257,9 +272,7 @@ class ReplBackendGatewayProcess:
         except (BrokenPipeError, OSError) as exc:
             raise RuntimeError("the gateway JVM exited before it read its settings") from exc
         if self.process.stdout is None:
-            raise RuntimeError(
-                "Scala REPL gateway process failed to start (stdout is None)."
-            )
+            raise RuntimeError("Scala REPL gateway process failed to start (stdout is None).")
         try:
             # never ended as a prover's tree (process_tree.tree_root / kill_trees)
             self._pgid: Optional[int] = os.getpgid(self.process.pid)
@@ -271,8 +284,10 @@ class ReplBackendGatewayProcess:
         # durable log — closing it here (the old behavior) silently discarded
         # everything the JVM printed after startup.
         threading.Thread(
-            target=self._pump_stdout, args=(self.process.stdout,),
-            name="gateway-jvm-stdout-pump", daemon=True,
+            target=self._pump_stdout,
+            args=(self.process.stdout,),
+            name="gateway-jvm-stdout-pump",
+            daemon=True,
         ).start()
         self.process.stdout = None
         self.gateway = JavaGateway(
@@ -326,8 +341,7 @@ class ReplBackendGatewayProcess:
                 # Why: a thread died of an OutOfMemoryError (the JVM marks itself
                 # dead), or the Event_Timer is wedged. Bounded like the probe.
                 try:
-                    reason = pool.submit(self.entry.fatal_error).result(
-                        timeout=self.PROBE_TIMEOUT)
+                    reason = pool.submit(self.entry.fatal_error).result(timeout=self.PROBE_TIMEOUT)
                 except Exception:
                     reason = ""
                 logger.error(
@@ -335,18 +349,20 @@ class ReplBackendGatewayProcess:
                     reason or "Event_Timer wedged",
                 )
                 self.death_cause = (
-                    f"the gateway JVM ran out of memory ({str(reason)[:300]})" if reason else
-                    "the gateway answered its liveness probe false (its Event_Timer is wedged)")
+                    f"the gateway JVM ran out of memory ({str(reason)[:300]})"
+                    if reason
+                    else "the gateway answered its liveness probe false (its Event_Timer is wedged)"
+                )
                 self.death_memory, self.death_killed = bool(reason), False
             else:
                 self.death_cause, self.death_memory, self.death_killed = None, False, False
             return alive
         except Exception as e:
-            logger.warning(
-                "gateway liveness probe failed: %s: %s", type(e).__name__, e
+            logger.warning("gateway liveness probe failed: %s: %s", type(e).__name__, e)
+            self.death_cause = (
+                f"the gateway did not answer its liveness probe within "
+                f"{self.PROBE_TIMEOUT:g} s ({type(e).__name__})"
             )
-            self.death_cause = (f"the gateway did not answer its liveness probe within "
-                                f"{self.PROBE_TIMEOUT:g} s ({type(e).__name__})")
             self.death_memory, self.death_killed = False, False
             return False
         finally:
@@ -377,8 +393,7 @@ class ReplBackendGatewayProcess:
             except py4j.protocol.Py4JNetworkError:
                 time.sleep(self.POLL_INTERVAL)
         raise RuntimeError(
-            f"Failed to call ReplBackendGateway.{method_name} "
-            f"within {self.POLL_TIMEOUT}s."
+            f"Failed to call ReplBackendGateway.{method_name} within {self.POLL_TIMEOUT}s."
         )
 
     # ------------------------------------------------------------------
@@ -402,8 +417,13 @@ class ReplBackendGatewayProcess:
     ) -> ReplBackend:
         return self._poll_gateway(
             "get_repl_backend_tagged",
-            tag, show_states, enable_cache, max_cache_size,
-            initial_thys, field, session_dirs,
+            tag,
+            show_states,
+            enable_cache,
+            max_cache_size,
+            initial_thys,
+            field,
+            session_dirs,
         )
 
     def close_backend(self, tag: str) -> bool:
@@ -479,15 +499,11 @@ class ReplBackendGatewayProcess:
         wait_start_time = time.time()
         while time.time() - wait_start_time < self.TERMINATE_WAIT:
             if self.process.poll() is not None:
-                print(
-                    f"Gateway leader exited after {time.time() - wait_start_time:.2f}s"
-                )
+                print(f"Gateway leader exited after {time.time() - wait_start_time:.2f}s")
                 break
             time.sleep(0.1)
         else:
-            print(
-                f"Gateway leader did not exit after {self.TERMINATE_WAIT}s"
-            )
+            print(f"Gateway leader did not exit after {self.TERMINATE_WAIT}s")
 
         # Step 5: SIGKILL the group unconditionally as a backstop. If the group
         # already exited this is a no-op (ESRCH is swallowed); if the JVM
@@ -510,7 +526,5 @@ class ReplBackendGatewayProcess:
         left = process_tree.marked(GATEWAY_MARK_KEY, marker) if marker else []
         survivors = process_tree.kill_trees(left, grace=self.TERMINATE_WAIT)
         if survivors:
-            logger.warning(
-                "ended %d process(es) left behind by the gateway JVM", len(survivors)
-            )
+            logger.warning("ended %d process(es) left behind by the gateway JVM", len(survivors))
         print("Gateway process group terminated")

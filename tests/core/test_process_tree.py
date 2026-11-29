@@ -48,15 +48,19 @@ def test_a_zombie_or_a_missing_pid_is_not_running(monkeypatch: pytest.MonkeyPatc
 
 
 def test_the_marker_names_the_running_processes_that_carry_it(
-        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     mark = {"IPS_BUILD_MARK": "m1"}
-    install(monkeypatch, {
-        ROOT: Proc(1, "bash", environ=dict(mark, HOME="/h")),
-        CHILD: Proc(ROOT, "poly", environ={"IPS_BUILD_MARK": "other"}),
-        GRANDCHILD: Proc(CHILD, "z3", environ=None),  # unreadable: another user's
-        ABOVE: Proc(1, "poly", environ=dict(mark), status="zombie"),  # ended
-        os.getpid(): Proc(1, "python", environ=dict(mark)),  # the server itself
-    })
+    install(
+        monkeypatch,
+        {
+            ROOT: Proc(1, "bash", environ=dict(mark, HOME="/h")),
+            CHILD: Proc(ROOT, "poly", environ={"IPS_BUILD_MARK": "other"}),
+            GRANDCHILD: Proc(CHILD, "z3", environ=None),  # unreadable: another user's
+            ABOVE: Proc(1, "poly", environ=dict(mark), status="zombie"),  # ended
+            os.getpid(): Proc(1, "python", environ=dict(mark)),  # the server itself
+        },
+    )
     assert process_tree.marked("IPS_BUILD_MARK", "m1") == [ROOT]
 
 
@@ -67,8 +71,9 @@ def test_the_parent_chain_and_the_ancestors_below_pid_1(monkeypatch: pytest.Monk
     assert process_tree.parents(P + 99) == [] and process_tree.ancestors(P + 99) == []
 
 
-def test_the_tree_root_is_the_group_leader_above(monkeypatch: pytest.MonkeyPatch,
-                                                 groups: List[Tuple[int, int]]) -> None:
+def test_the_tree_root_is_the_group_leader_above(
+    monkeypatch: pytest.MonkeyPatch, groups: List[Tuple[int, int]]
+) -> None:
     install(monkeypatch, _tree())
     assert process_tree.tree_root(CHILD) == ROOT
     process_tree.protect_group(ROOT)
@@ -78,8 +83,9 @@ def test_the_tree_root_is_the_group_leader_above(monkeypatch: pytest.MonkeyPatch
         process_tree.unprotect_group(ROOT)
 
 
-def test_sigterm_then_sigkill_for_what_stays(monkeypatch: pytest.MonkeyPatch,
-                                            groups: List[Tuple[int, int]]) -> None:
+def test_sigterm_then_sigkill_for_what_stays(
+    monkeypatch: pytest.MonkeyPatch, groups: List[Tuple[int, int]]
+) -> None:
     table = _tree(child_ends_on=frozenset({KILL}))  # the prover ignores SIGTERM
     install(monkeypatch, table)
     ended = process_tree.kill_trees([ROOT], grace=0.05, poll=0.01)
@@ -93,8 +99,9 @@ def test_sigterm_then_sigkill_for_what_stays(monkeypatch: pytest.MonkeyPatch,
     assert groups == [(ROOT, TERM), (ROOT, KILL)]  # the tree's group; never ABOVE's
 
 
-def test_a_pid_reused_during_the_kill_is_never_signalled(monkeypatch: pytest.MonkeyPatch,
-                                                         groups: List[Tuple[int, int]]) -> None:
+def test_a_pid_reused_during_the_kill_is_never_signalled(
+    monkeypatch: pytest.MonkeyPatch, groups: List[Tuple[int, int]]
+) -> None:
     table = _tree()
 
     def reuse(_pid: int, _sig: int) -> None:  # CHILD ends and its pid goes to a new process
@@ -107,8 +114,7 @@ def test_a_pid_reused_during_the_kill_is_never_signalled(monkeypatch: pytest.Mon
     assert table[GRANDCHILD].signals == [TERM]
 
 
-def test_nothing_to_end(monkeypatch: pytest.MonkeyPatch,
-                        groups: List[Tuple[int, int]]) -> None:
+def test_nothing_to_end(monkeypatch: pytest.MonkeyPatch, groups: List[Tuple[int, int]]) -> None:
     table = _tree()
     table[ROOT].status = "zombie"  # an ended root is no tree to end
     install(monkeypatch, table)

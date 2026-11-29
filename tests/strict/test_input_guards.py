@@ -8,6 +8,7 @@ path-segment-safe; `project` must live under Heap.ALLOWED_ROOTS; manifest and
 image paths are containment-checked; destructive heap endpoints need the admin
 token.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -42,7 +43,7 @@ from server.app.heaps.heap_pool import HeapPool
 
 # =========================================================== SEC-2: ML guard
 
-GOOD_PROOF = '''
+GOOD_PROOF = """
 theory Scratch imports Main "HOL-Library.Multiset" begin
 (* a comment that mentions ML and setup, harmless *)
 lemma foo: "rev (rev xs) = xs"
@@ -56,47 +57,52 @@ qed
 text \\<open>ML ‹OS.Process.system "rm -rf /"› inside a text cartouche is not a command\\<close>
 definition oracle_name :: "string" where "oracle_name = ''ML''"
 end
-'''
+"""
 
 
-@pytest.mark.parametrize("text,kw", [
-    ('ML ‹OS.Process.system "id"›', "ML"),
-    ('ML\\<open>writeln "x"\\<close>', "ML"),
-    ('lemma x: True\n  ML_val ‹1›\n  by simp', "ML_val"),
-    ('ML_file "evil.ML"', "ML_file"),
-    ('ML_file_debug "evil.ML"', "ML_file_debug"),
-    ('setup ‹fn thy => thy›', "setup"),
-    ('local_setup ‹I›', "local_setup"),
-    ('method_setup m = ‹Scan.succeed (K no_tac)›', "method_setup"),
-    ('simproc_setup s ("x") = ‹K (K NONE)›', "simproc_setup"),
-    ('oracle bad = ‹fn _ => @{cprop True}›', "oracle"),
-    ('declaration ‹K I›', "declaration"),
-    ('external_file "x"', "external_file"),
-    ('compile_generated_files _ (in Foo) where ‹fn _ => ()›', "compile_generated_files"),
-    ('SML_file "x.sml"', "SML_file"),
-    ('theory T imports Main begin\nML ‹1›\nend', "ML"),
-    # keyword right after a string literal / at end of text
-    ('lemma "x = x" by simp ML', "ML"),
-    # an axiom postulated inside a candidate proof is "proved" everywhere
-    # (report review 2026-10-27)
-    ('axiomatization where ax: "False"\nlemma x: "P" by (simp add: ax)',
-     "axiomatization"),
-])
+@pytest.mark.parametrize(
+    "text,kw",
+    [
+        ('ML ‹OS.Process.system "id"›', "ML"),
+        ('ML\\<open>writeln "x"\\<close>', "ML"),
+        ("lemma x: True\n  ML_val ‹1›\n  by simp", "ML_val"),
+        ('ML_file "evil.ML"', "ML_file"),
+        ('ML_file_debug "evil.ML"', "ML_file_debug"),
+        ("setup ‹fn thy => thy›", "setup"),
+        ("local_setup ‹I›", "local_setup"),
+        ("method_setup m = ‹Scan.succeed (K no_tac)›", "method_setup"),
+        ('simproc_setup s ("x") = ‹K (K NONE)›', "simproc_setup"),
+        ("oracle bad = ‹fn _ => @{cprop True}›", "oracle"),
+        ("declaration ‹K I›", "declaration"),
+        ('external_file "x"', "external_file"),
+        ("compile_generated_files _ (in Foo) where ‹fn _ => ()›", "compile_generated_files"),
+        ('SML_file "x.sml"', "SML_file"),
+        ("theory T imports Main begin\nML ‹1›\nend", "ML"),
+        # keyword right after a string literal / at end of text
+        ('lemma "x = x" by simp ML', "ML"),
+        # an axiom postulated inside a candidate proof is "proved" everywhere
+        # (report review 2026-10-27)
+        ('axiomatization where ax: "False"\nlemma x: "P" by (simp add: ax)', "axiomatization"),
+    ],
+)
 def test_find_code_execution_detects_commands(text, kw):
     assert find_code_execution(text) == kw
 
 
-@pytest.mark.parametrize("text", [
-    GOOD_PROOF,
-    'lemma "ML = ML" by simp',                       # inside a string literal
-    '(* ML ‹x› commented out *) lemma True by simp',   # comment
-    '(* outer (* nested ML *) still comment *) lemma True by simp',
-    'text ‹setup and ML_file are words in prose›',      # cartouche body
-    'thm print_ML_antiquotations',                       # underscore-joined identifier
-    'lemma MLfoo: True by simp',                         # not a standalone token
-    'lemma x: "\\<forall>x. setup_ok x" by (simp add: setup_ok_def)',
-    'find_theorems name: "ML"',                          # quoted
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        GOOD_PROOF,
+        'lemma "ML = ML" by simp',  # inside a string literal
+        "(* ML ‹x› commented out *) lemma True by simp",  # comment
+        "(* outer (* nested ML *) still comment *) lemma True by simp",
+        "text ‹setup and ML_file are words in prose›",  # cartouche body
+        "thm print_ML_antiquotations",  # underscore-joined identifier
+        "lemma MLfoo: True by simp",  # not a standalone token
+        'lemma x: "\\<forall>x. setup_ok x" by (simp add: setup_ok_def)',
+        'find_theorems name: "ML"',  # quoted
+    ],
+)
 def test_find_code_execution_ignores_literals_and_comments(text):
     assert find_code_execution(text) is None
 
@@ -113,7 +119,7 @@ def test_command_skeleton_preserves_newlines_and_delimiters():
 def test_unterminated_literal_blanks_to_end():
     # Nothing after an unterminated quote can smuggle a command past the guard.
     assert find_code_execution('lemma "oops ML ‹x›') is None
-    assert find_code_execution('ML ‹unterminated') == "ML"
+    assert find_code_execution("ML ‹unterminated") == "ML"
 
 
 def test_reject_code_execution_policy_switch(monkeypatch):
@@ -126,6 +132,7 @@ def test_reject_code_execution_policy_switch(monkeypatch):
 
 # ---------------------------------------------------- request models → 422
 
+
 @pytest.fixture(autouse=True)
 def _ml_forbidden(monkeypatch):
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
@@ -135,7 +142,7 @@ def _ml_forbidden(monkeypatch):
 def test_command_request_rejects_ml():
     with pytest.raises(ValidationError, match="code-executing"):
         CommandRequest(command='ML ‹OS.Process.system "id"›')
-    assert CommandRequest(command='lemma True by simp').command
+    assert CommandRequest(command="lemma True by simp").command
 
 
 def test_chunk_request_rejects_ml_but_keeps_empty_check():
@@ -148,7 +155,7 @@ def test_chunk_request_rejects_ml_but_keeps_empty_check():
 
 def test_document_request_rejects_ml():
     with pytest.raises(ValidationError, match="code-executing"):
-        DocumentLoadRequest(text='theory X imports Main begin\nsetup ‹I›\nend')
+        DocumentLoadRequest(text="theory X imports Main begin\nsetup ‹I›\nend")
     assert DocumentLoadRequest(text=GOOD_PROOF).text
 
 
@@ -169,9 +176,7 @@ def test_fill_request_rejects_ml_and_axiomatization():
     with pytest.raises(ValidationError, match="code-executing"):
         FillSorriesRequest(text='lemma x: True\n  sorry\nML ‹OS.Process.system "id"›')
     with pytest.raises(ValidationError, match="code-executing"):
-        FillSorriesRequest(
-            text='axiomatization where ax: "False"\nlemma x: "P" by (simp add: ax)'
-        )
+        FillSorriesRequest(text='axiomatization where ax: "False"\nlemma x: "P" by (simp add: ax)')
     assert FillSorriesRequest(text=GOOD_PROOF).text
 
 
@@ -184,18 +189,35 @@ def test_models_allow_ml_when_policy_permits(monkeypatch):
 
 # --------------------------------------------------- import-name injection
 
-@pytest.mark.parametrize("name", [
-    "Main", "HOL-Analysis.Derivative", "HOL-Library.Multiset", "~~/src/HOL/List",
-    "$AFP/thys/Foo/Bar", "Foo_Bar'", "Complex_Main",
-])
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Main",
+        "HOL-Analysis.Derivative",
+        "HOL-Library.Multiset",
+        "~~/src/HOL/List",
+        "$AFP/thys/Foo/Bar",
+        "Foo_Bar'",
+        "Complex_Main",
+    ],
+)
 def test_import_names_accepted(name):
     assert validate_import_name(name) == name
 
 
-@pytest.mark.parametrize("name", [
-    'Main" begin ML ‹x› theory Y imports "Main',   # quote break-out
-    "Main begin", "Ma in", "Main\n", "", "Main;", "Main‹x›",
-])
+@pytest.mark.parametrize(
+    "name",
+    [
+        'Main" begin ML ‹x› theory Y imports "Main',  # quote break-out
+        "Main begin",
+        "Ma in",
+        "Main\n",
+        "",
+        "Main;",
+        "Main‹x›",
+    ],
+)
 def test_import_names_rejected(name):
     with pytest.raises(ValueError):
         validate_import_name(name)
@@ -208,8 +230,9 @@ def test_import_lists_validated_on_models():
         lambda: DocumentLoadRequest(text="lemma True by simp", thy_name="T", imports=bad),
         lambda: SessionCreateRequest(theories=bad),
         lambda: SessionAcquireRequest(theories=bad),
-        lambda: BigStepTheoryRequest(theory_name="X", theory="theory X imports Main begin end",
-                                     dependencies=bad),
+        lambda: BigStepTheoryRequest(
+            theory_name="X", theory="theory X imports Main begin end", dependencies=bad
+        ),
     ):
         with pytest.raises(ValidationError, match="invalid theory/import name"):
             build()
@@ -217,14 +240,30 @@ def test_import_lists_validated_on_models():
 
 # ====================================================== SEC-3: heap inputs
 
+
 @pytest.mark.parametrize("value", ["alpha", "task-1", "a.b_c", "0x", "A" * 64])
 def test_safe_name_accepts(value):
     assert validate_safe_name(value) == value
 
 
-@pytest.mark.parametrize("value", [
-    "../x", "..", ".", "a/b", "a\\b", ".hidden", "", " ", "a b", "A" * 65, "%2F", "a;b", "$x",
-])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "../x",
+        "..",
+        ".",
+        "a/b",
+        "a\\b",
+        ".hidden",
+        "",
+        " ",
+        "a b",
+        "A" * 65,
+        "%2F",
+        "a;b",
+        "$x",
+    ],
+)
 def test_safe_name_rejects(value):
     with pytest.raises(ValueError):
         validate_safe_name(value)
@@ -248,6 +287,7 @@ def test_default_allowed_roots_are_repo_and_isabelle_user_dir():
     """Host-aware defaults: this checkout + ~/.isabelle, which inside the container
     are exactly /app and /root/.isabelle (no .env override needed either way)."""
     import os
+
     env = os.getenv("ISABELLE_HEAP_POOL_ALLOWED_ROOTS")
     if env:
         assert Heap.ALLOWED_ROOTS == [r for r in env.split(":") if r]
@@ -282,6 +322,7 @@ def test_session_requests_validate_group_and_project(tmp_path, monkeypatch):
 
 # --------------------------------------------------------- HeapPool itself
 
+
 class _FakeProc:
     returncode = 0
 
@@ -292,6 +333,7 @@ class _FakeProc:
 def _fake_exec(monkeypatch):
     async def fake(*args, **kwargs):
         return _FakeProc()
+
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake)
 
 
@@ -362,7 +404,7 @@ def test_delete_heap_image_rejects_traversal(tmp_path, monkeypatch):
     for session, platform in (
         ("../../victim.txt", None),
         ("victim.txt", "../.."),
-        ("*", None),                # glob metachar
+        ("*", None),  # glob metachar
         ("log", "polyml-test_platform"),
         ("", None),
     ):
@@ -376,15 +418,18 @@ def test_delete_heap_image_rejects_traversal(tmp_path, monkeypatch):
 
 # ------------------------------------------------ router admin gate (heaps)
 
+
 def _router_deps():
     pytest.importorskip("fastapi")
     from server.app.api.v1.routes import heaps as r
+
     return r
 
 
 def test_destructive_heap_endpoints_require_admin_token(tmp_path, monkeypatch):
     r = _router_deps()
     from server.app.errors import Refused as HTTPException  # the typed refusal (caller contract)
+
     pool = HeapPool(state_dir=str(tmp_path / "state"), allowed_roots=[str(tmp_path)])
 
     monkeypatch.setattr(Server, "ADMIN_TOKEN", "")

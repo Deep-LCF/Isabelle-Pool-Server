@@ -49,24 +49,34 @@ from server.app.memory.prover_records import KILL_SIGNAL_RC, POLY_EXIT_RC, Recor
 #: wrong verdict.
 DEAD_PROVER_WINDOW: Literal["life", "call"] = "life"
 
-OOM_KILL_TEXT = ("the prover was killed by signal 9, and the kernel's OOM-kill count in this "
-                 "container rose since the prover was last seen alive")
-GATEWAY_OOM_ROSE = ("and the kernel's OOM-kill count in this container rose since the session's "
-                    "prover was last seen alive")
+OOM_KILL_TEXT = (
+    "the prover was killed by signal 9, and the kernel's OOM-kill count in this "
+    "container rose since the prover was last seen alive"
+)
+GATEWAY_OOM_ROSE = (
+    "and the kernel's OOM-kill count in this container rose since the session's "
+    "prover was last seen alive"
+)
 UNREAD_END = "the server could not read how the prover ended"
-UNREAD_STORE = ("the server could not read the prover's memory record (Poly/ML's out-of-store "
-                "lines), so it cannot tell whether it ran out of memory")
+UNREAD_STORE = (
+    "the server could not read the prover's memory record (Poly/ML's out-of-store "
+    "lines), so it cannot tell whether it ran out of memory"
+)
 #: The two readings of a kill by signal 9 that is no memory death, by whether both OOM-kill counts
 #: were read; each ends "so the server cannot tell who sent it".
 NO_OOM_KILL = "the kernel recorded no OOM kill in this container since it was last seen alive"
-NO_OOM_COUNT = ("the server has no reading of the kernel's OOM-kill count to compare (it cannot "
-                "be read here, or was not read while it was seen alive)")
+NO_OOM_COUNT = (
+    "the server has no reading of the kernel's OOM-kill count to compare (it cannot "
+    "be read here, or was not read while it was seen alive)"
+)
 SENDERS = "the kernel's OOM killer, an operator, another program"
 BEFORE = "the session's prover had already ended before this call ran"
 #: What every memory 503 says of the rest of the server.
 LOCAL_TEXT = "Only this call was affected: no other session's work was stopped"
-UNKNOWN_TEXT = ("Whether a retry helps is unknown: the caller decides from the memory facts "
-                "(GET /api/v1/memory)")
+UNKNOWN_TEXT = (
+    "Whether a retry helps is unknown: the caller decides from the memory facts "
+    "(GET /api/v1/memory)"
+)
 UNDONE = {
     State.ROLLED_BACK: "the text was rolled back: the document is as before",
     State.RESET: "the document was reset: it is empty now",
@@ -123,9 +133,13 @@ class Verdict:  # pylint: disable=too-many-instance-attributes
 
     def fields(self) -> Dict[str, Any]:
         """The judge's fields every answer of this end carries."""
-        return {"killed_by": self.killed_by, "memory_cause": self.memory_cause,
-                "memory_record": self.memory_record, "call_ran": self.call_ran,
-                "gateway_killed_by": self.gateway_killed_by}
+        return {
+            "killed_by": self.killed_by,
+            "memory_cause": self.memory_cause,
+            "memory_record": self.memory_record,
+            "call_ran": self.call_ran,
+            "gateway_killed_by": self.gateway_killed_by,
+        }
 
 
 def scope_of(tier: Optional[str], container: bool = False) -> str:
@@ -140,8 +154,10 @@ def scope_of(tier: Optional[str], container: bool = False) -> str:
 def kill_words(subject: str, count: str, code: str = "") -> str:
     """The words of a kill by signal 9 that is no memory death: ``subject`` was killed (``code``:
     its exit status in words, if any), and ``count`` says what the kernel's OOM-kill count shows."""
-    return (f"{subject} was killed by signal 9{code}; {count}, so the server cannot tell who sent "
-            f"it ({SENDERS})")
+    return (
+        f"{subject} was killed by signal 9{code}; {count}, so the server cannot tell who sent "
+        f"it ({SENDERS})"
+    )
 
 
 def hedged_kill(subject: str, record: Record) -> str:
@@ -151,10 +167,12 @@ def hedged_kill(subject: str, record: Record) -> str:
 
 
 #: A reset whose new prover did not start, whatever the JVM's error.
-START_FAILED = ("the reset's new prover did not start: the reset stopped the old prover and the "
-                "JVM failed to start the new one (Isabelle: {line}); when a prover ends before its "
-                "start completes, Isabelle records return code 127, not its exit, so the server "
-                "cannot tell why")
+START_FAILED = (
+    "the reset's new prover did not start: the reset stopped the old prover and the "
+    "JVM failed to start the new one (Isabelle: {line}); when a prover ends before its "
+    "start completes, Isabelle records return code 127, not its exit, so the server "
+    "cannot tell why"
+)
 START_OOM = "the kernel's OOM-kill count in this container rose during this call"
 
 
@@ -170,10 +188,16 @@ def _memory_line(record: Record, trigger: Trigger) -> Optional[str]:
     """Poly/ML's line that makes the death a memory death, or None. Over the prover's life only
     its memory exit counts, and only as Poly/ML records it: followed by its own exit code (1), or
     by an end Isabelle could not read; another code (a kill by signal 9) is not that exit."""
-    own = record.since(trigger.since if trigger.since is not None else record.window) \
-        if trigger.ran else ()
-    if (DEAD_PROVER_WINDOW == "life" and record.exit_line is not None
-            and record.rc in (POLY_EXIT_RC, None)):
+    own = (
+        record.since(trigger.since if trigger.since is not None else record.window)
+        if trigger.ran
+        else ()
+    )
+    if (
+        DEAD_PROVER_WINDOW == "life"
+        and record.exit_line is not None
+        and record.rc in (POLY_EXIT_RC, None)
+    ):
         return record.exit_line
     return own[-1].text if own else None
 
@@ -187,40 +211,94 @@ def judge(record: Record, trigger: Trigger, facts: Facts) -> Verdict:
     killed = line is None and signal_9  # the verdict's: a kill with no memory line
     unread = None if record.readable else "unreadable"
     if line is not None:
-        return _memory(trigger, facts, line, False, scope_of(facts.tier, record.oom_rose),
-                       "poly_ml_out_of_store", unread, signal_9)
+        return _memory(
+            trigger,
+            facts,
+            line,
+            False,
+            scope_of(facts.tier, record.oom_rose),
+            "poly_ml_out_of_store",
+            unread,
+            signal_9,
+        )
     if killed and record.oom_rose:
-        return _memory(trigger, facts, f"{OOM_KILL_TEXT} ({_how(record)})", True,
-                       scope_of(facts.tier, True), "kernel_oom_kill", unread, signal_9)
+        return _memory(
+            trigger,
+            facts,
+            f"{OOM_KILL_TEXT} ({_how(record)})",
+            True,
+            scope_of(facts.tier, True),
+            "kernel_oom_kill",
+            unread,
+            signal_9,
+        )
     how = f"{hedged_kill('the prover', record)} ({_how(record)})" if killed else _how(record)
     why = f"its prover process died (error_kind {ERROR_KIND_PROVER_DIED}; {how}), so the server discarded it"
     when = "prover process died" if trigger.ran else f"{trigger.what} did not run: {BEFORE}"
     detail = f"{when} ({how}); the session has been discarded, open a new one"
     return Verdict(
-        memory=False, status=200 if trigger.reports else 404, state=State.DISCARDED, retry=Retry.NEW_SESSION, error_kind=ERROR_KIND_PROVER_DIED,
-        memory_scope=None, detail=detail, why=why, cause=how, killed=killed,
-        stopped_by="session_lost", call_ran=trigger.ran, memory_record=unread,
+        memory=False,
+        status=200 if trigger.reports else 404,
+        state=State.DISCARDED,
+        retry=Retry.NEW_SESSION,
+        error_kind=ERROR_KIND_PROVER_DIED,
+        memory_scope=None,
+        detail=detail,
+        why=why,
+        cause=how,
+        killed=killed,
+        stopped_by="session_lost",
+        call_ran=trigger.ran,
+        memory_record=unread,
         killed_by="signal_9" if killed else None,
-        memory_cause="unknown" if killed or record.start_failed is not None else None)
+        memory_cause="unknown" if killed or record.start_failed is not None else None,
+    )
 
 
-def _memory(trigger: Trigger, facts: Facts, cause: str, killed: bool, scope: str,
-            memory_cause: str, memory_record: Optional[str], signal_9: bool) -> Verdict:
+def _memory(
+    trigger: Trigger,
+    facts: Facts,
+    cause: str,
+    killed: bool,
+    scope: str,
+    memory_cause: str,
+    memory_record: Optional[str],
+    signal_9: bool,
+) -> Verdict:
     head = cause.splitlines()[0][:300] if cause else "out of store"
     if not trigger.ran:
         said = f"{trigger.what} did not run: {BEFORE} ({head if killed else 'Poly/ML: ' + head})"
     else:
-        said = f"{trigger.what} failed: {head}" if killed else f"{trigger.what} ran out of memory: {head}"
-    why = (f"{head}, so the server discarded it" if killed else
-           f"its prover ran out of memory and died (Poly/ML: {head}), so the server discarded it")
+        said = (
+            f"{trigger.what} failed: {head}"
+            if killed
+            else f"{trigger.what} ran out of memory: {head}"
+        )
+    why = (
+        f"{head}, so the server discarded it"
+        if killed
+        else f"its prover ran out of memory and died (Poly/ML: {head}), so the server discarded it"
+    )
     verdict = Verdict(
-        memory=True, status=503, state=State.DISCARDED,
-        retry=Retry.UNKNOWN, error_kind=None, memory_scope=scope,
-        detail=(f"{said}; {UNDONE[State.DISCARDED]}; this is no verdict on the text. "
-                f"{LOCAL_TEXT}. {UNKNOWN_TEXT}"),
-        why=why, cause=head, killed=killed, stopped_by="memory_error", call_ran=trigger.ran,
-        killed_by="signal_9" if signal_9 else None, memory_cause=memory_cause,
-        memory_record=memory_record)
+        memory=True,
+        status=503,
+        state=State.DISCARDED,
+        retry=Retry.UNKNOWN,
+        error_kind=None,
+        memory_scope=scope,
+        detail=(
+            f"{said}; {UNDONE[State.DISCARDED]}; this is no verdict on the text. "
+            f"{LOCAL_TEXT}. {UNKNOWN_TEXT}"
+        ),
+        why=why,
+        cause=head,
+        killed=killed,
+        stopped_by="memory_error",
+        call_ran=trigger.ran,
+        killed_by="signal_9" if signal_9 else None,
+        memory_cause=memory_cause,
+        memory_record=memory_record,
+    )
     body = {**facts.memory, **facts.probe, "memory_scope": scope, **verdict.fields()}
     return dataclasses.replace(verdict, facts=body)
 
@@ -228,20 +306,40 @@ def _memory(trigger: Trigger, facts: Facts, cause: str, killed: bool, scope: str
 def _gateway_end(record: Record, trigger: Trigger) -> Verdict:
     memory = record.gateway_memory or (record.gateway_killed and record.oom_rose)
     hedged = record.gateway_killed and not record.oom_rose
-    cause = hedged_kill("the gateway JVM", record) if hedged else (
-        record.gateway_cause or "it was judged dead")
+    cause = (
+        hedged_kill("the gateway JVM", record)
+        if hedged
+        else (record.gateway_cause or "it was judged dead")
+    )
     if record.gateway_killed and record.oom_rose:  # the kill rule's fact, never a sender's way
         cause = f"{cause}, {GATEWAY_OOM_ROSE}"
-    why = (f"the server restarted its gateway ({cause}), and every session on it ended"
-           if record.gateway_end == "replaced" else
-           f"its gateway ended ({cause}), and every session on it ended")
+    why = (
+        f"the server restarted its gateway ({cause}), and every session on it ended"
+        if record.gateway_end == "replaced"
+        else f"its gateway ended ({cause}), and every session on it ended"
+    )
     return Verdict(
-        memory=False, status=404, state=State.DISCARDED,
-        retry=Retry.NEW_SESSION, error_kind=None,
+        memory=False,
+        status=404,
+        state=State.DISCARDED,
+        retry=Retry.NEW_SESSION,
+        error_kind=None,
         memory_scope="gateway" if memory else None,
-        detail=f"the session ended: {why}; open a new session", why=why, cause=why, killed=False,
-        stopped_by="memory_error" if memory else "session_lost", gateway_end=True,
+        detail=f"the session ended: {why}; open a new session",
+        why=why,
+        cause=why,
+        killed=False,
+        stopped_by="memory_error" if memory else "session_lost",
+        gateway_end=True,
         call_ran=trigger.ran,
         gateway_killed_by="signal_9" if record.gateway_killed else None,
-        memory_cause=("gateway_out_of_memory" if record.gateway_memory else
-                      "kernel_oom_kill" if memory else "unknown" if hedged else None))
+        memory_cause=(
+            "gateway_out_of_memory"
+            if record.gateway_memory
+            else "kernel_oom_kill"
+            if memory
+            else "unknown"
+            if hedged
+            else None
+        ),
+    )

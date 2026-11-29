@@ -21,7 +21,11 @@ from .support import Api
 def _servers_db() -> Path:
     home_user = subprocess.run(
         [isabelle_env.isabelle_executable(), "getenv", "-b", "ISABELLE_HOME_USER"],
-        capture_output=True, text=True, check=True, timeout=60).stdout.strip()
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    ).stdout.strip()
     return Path(home_user) / "servers.db"
 
 
@@ -35,13 +39,21 @@ def _rows(db: Path) -> Set[Tuple[str, int]]:
 
 
 def _gateway_jvms() -> List[psutil.Process]:
-    return [p for p in psutil.process_iter(["name", "cmdline"]) if p.info["name"] == "java"
-            and any("repl_backend_gateway.scala" in a for a in (p.info["cmdline"] or []))]
+    return [
+        p
+        for p in psutil.process_iter(["name", "cmdline"])
+        if p.info["name"] == "java"
+        and any("repl_backend_gateway.scala" in a for a in (p.info["cmdline"] or []))
+    ]
 
 
 def _listening(jvms: List[psutil.Process]) -> Set[int]:
-    return {c.laddr.port for jvm in jvms for c in jvm.net_connections(kind="inet")
-            if c.status == psutil.CONN_LISTEN}
+    return {
+        c.laddr.port
+        for jvm in jvms
+        for c in jvm.net_connections(kind="inet")
+        if c.status == psutil.CONN_LISTEN
+    }
 
 
 def test_a_session_start_registers_no_isabelle_server(api: Api) -> None:

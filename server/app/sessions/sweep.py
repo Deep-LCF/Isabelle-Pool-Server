@@ -3,6 +3,7 @@ and critical), the gateway's recovery, the death scan, the idle and abandoned-le
 kept-run bound, the OOM ranking, the memory relief and the orphan backend reaper, each blocking
 step in a worker thread.
 """
+
 # pylint: disable=protected-access  # the pool's registry and lock: this module is part of the pool
 from __future__ import annotations
 
@@ -57,17 +58,22 @@ class Sweep:
         """Runs kept by an incremental document load: past the bound and idle, reset; a
         reset that finds the session poisoned discards it."""
         with self.pool._lock:
-            overdue = [s for s in self.pool._lru.values()
-                       if s.status != SessionStatus.CLOSED and kept_runs.overdue(s, now)]
+            overdue = [
+                s
+                for s in self.pool._lru.values()
+                if s.status != SessionStatus.CLOSED and kept_runs.overdue(s, now)
+            ]
         for session in overdue:
             if session_ops.busy(session):
                 continue  # an operation runs on it: the next sweep looks again
             try:
                 await session_ops.run_op(
-                    session, functools.partial(kept_runs.stop_kept_run, session), wait_s=1.0)
+                    session, functools.partial(kept_runs.stop_kept_run, session), wait_s=1.0
+                )
             except Exception as exc:  # the sweep must never die (SessionBusyError included)
-                if await asyncio.to_thread(discard_if_poisoned, exc, session, self.pool,
-                                           "kept-run reset"):
+                if await asyncio.to_thread(
+                    discard_if_poisoned, exc, session, self.pool, "kept-run reset"
+                ):
                     continue  # state unknown: discarded, not retried every sweep
                 logger.exception("stopping a kept run failed session_id=%s", session.session_id)
 
@@ -82,7 +88,9 @@ class Sweep:
         """
         # The gateway first: a gateway that died ends every session on it, each told with the
         # gateway's cause before any of its provers is judged; then the pool is empty.
-        if self.pool.gateway is not None and not await asyncio.to_thread(self.pool.gateway_life.alive):
+        if self.pool.gateway is not None and not await asyncio.to_thread(
+            self.pool.gateway_life.alive
+        ):
             logger.error("cleanup detected dead gateway; recovering")
             try:
                 await asyncio.to_thread(self.pool.gateway_life.ensure)
@@ -105,7 +113,11 @@ class Sweep:
             for sid, session in list(self.pool._lru.items()):
                 if session.status == SessionStatus.CLOSED:
                     continue
-                if getattr(session, "poisoned", False) and not session.leased and not session.in_use:
+                if (
+                    getattr(session, "poisoned", False)
+                    and not session.leased
+                    and not session.in_use
+                ):
                     poisoned.append(session)  # released while poisoned: its state is unknown
                     continue
                 if session.leased:
@@ -113,16 +125,32 @@ class Sweep:
                         logger.warning(
                             "force-closing abandoned leased session "
                             "session_id=%s lease_id=%s idle_for=%.0fs",
-                            sid, session.lease_id, now - session.last_activity,
+                            sid,
+                            session.lease_id,
+                            now - session.last_activity,
                         )
-                        to_close.append((sid, f"its lease was idle for over {self.pool.max_lease_age:.0f} s "
-                                              "(ISABELLE_MAX_LEASE_AGE), so the server closed it", session.lease_id, self.pool.max_lease_age,
-                                         session.last_activity))
+                        to_close.append(
+                            (
+                                sid,
+                                f"its lease was idle for over {self.pool.max_lease_age:.0f} s "
+                                "(ISABELLE_MAX_LEASE_AGE), so the server closed it",
+                                session.lease_id,
+                                self.pool.max_lease_age,
+                                session.last_activity,
+                            )
+                        )
                     continue
                 if session.is_idle(self.pool.idle_timeout, now=now):
-                    to_close.append((sid, f"it was idle for over {self.pool.idle_timeout:.0f} s "
-                                          "(ISABELLE_IDLE_TIMEOUT), so the server closed it", None, self.pool.idle_timeout,
-                                     session.last_activity))
+                    to_close.append(
+                        (
+                            sid,
+                            f"it was idle for over {self.pool.idle_timeout:.0f} s "
+                            "(ISABELLE_IDLE_TIMEOUT), so the server closed it",
+                            None,
+                            self.pool.idle_timeout,
+                            session.last_activity,
+                        )
+                    )
 
         closed: List[uuid.UUID] = []
         for sid, why, lease, bound, seen in to_close:
@@ -137,9 +165,13 @@ class Sweep:
                 extra = reap.ended_job(self.pool, sid, why)  # its last state rides on the holder's
                 # 404, as a discard's does
                 if not await asyncio.to_thread(  # re-judged under the pool's lock
-                        self.pool.close_session, sid, require_lease=False, reason=why,
-                        still=functools.partial(reap.judged, lease=lease, bound=bound, seen=seen),
-                        **extra):
+                    self.pool.close_session,
+                    sid,
+                    require_lease=False,
+                    reason=why,
+                    still=functools.partial(reap.judged, lease=lease, bound=bound, seen=seen),
+                    **extra,
+                ):
                     continue
                 metrics.sessions_evicted.labels("idle").inc()
                 closed.append(sid)
@@ -147,7 +179,9 @@ class Sweep:
                 logger.exception("failed to close idle session session_id=%s", sid)
 
         for session in poisoned:
-            await asyncio.to_thread(discard_state_unknown, session, self.pool, "poisoned and released")
+            await asyncio.to_thread(
+                discard_state_unknown, session, self.pool, "poisoned and released"
+            )
 
         await self._stop_overdue_kept_runs(now)
         # The kernel's ranking follows the relief's order (docs/MEMORY.md §9): every session by
@@ -166,8 +200,9 @@ class Sweep:
         # reading admits); skipped while another relief or admission runs. Leased sessions are
         # never touched.
         if self.pool.memory_management_enabled and not self.pool.memory.can_admit():
-            await asyncio.to_thread(memory_plan.relieve_unless_running, self.pool,
-                                    "Sweep.cleanup_once", "sweep")
+            await asyncio.to_thread(
+                memory_plan.relieve_unless_running, self.pool, "Sweep.cleanup_once", "sweep"
+            )
 
         if self.pool.gateway is not None:
             # Backstop, only on a gateway that just answered the liveness probe

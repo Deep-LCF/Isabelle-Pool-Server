@@ -103,8 +103,9 @@ def test_two_starts_give_two_tokens(stubbed: None) -> None:
     assert first != second
 
 
-def test_the_withheld_names_are_logged_without_values(stubbed: None,
-                                                      caplog: pytest.LogCaptureFixture) -> None:
+def test_the_withheld_names_are_logged_without_values(
+    stubbed: None, caplog: pytest.LogCaptureFixture
+) -> None:
     caplog.set_level("INFO")
     gw_mod.ReplBackendGatewayProcess()
     text = caplog.text

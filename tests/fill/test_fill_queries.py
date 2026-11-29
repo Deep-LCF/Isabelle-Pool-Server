@@ -72,9 +72,7 @@ def test_session_is_fill_capable():
 
 
 def test_sledgehammer_at_command_parses_and_accounts():
-    reply = json.dumps(
-        {"found": True, "subgoals": 2, "results": ["Try this: by simp (1 ms)"]}
-    )
+    reply = json.dumps({"found": True, "subgoals": 2, "results": ["Try this: by simp (1 ms)"]})
     s = _session(reply)
     out = s.fill_queries.sledgehammer_at_command(
         7, subgoal=2, timeout_s=20, max_proofs=1, provers="e vampire"
@@ -91,10 +89,6 @@ def test_sledgehammer_at_command_parses_and_accounts():
 def test_sledgehammer_at_command_bad_reply():
     s = _session("not json")
     out = s.fill_queries.sledgehammer_at_command(0)
-    assert (
-        out["found"] is False
-        and out["subgoals"] == -1
-        and "unparseable" in out["error"]
-    )
+    assert out["found"] is False and out["subgoals"] == -1 and "unparseable" in out["error"]
     s2 = _session(json.dumps({"found": False, "error": "no open goal at command 0"}))
     assert s2.fill_queries.sledgehammer_at_command(0)["subgoals"] == -1  # header missing -> -1

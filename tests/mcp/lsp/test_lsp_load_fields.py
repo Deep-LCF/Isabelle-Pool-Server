@@ -28,8 +28,13 @@ pytest.importorskip("mcp")
 
 FILE_TEXT = "theory T imports Main begin\nlemma a: True by simp\nend\n"
 #: Each tool's call, from a file bound to the fake client.
-TOOLS = ("isabelle_open", "isabelle_sync", "isabelle_diagnostic_messages",
-         "isabelle_multi_attempt", "isabelle_run_code")
+TOOLS = (
+    "isabelle_open",
+    "isabelle_sync",
+    "isabelle_diagnostic_messages",
+    "isabelle_multi_attempt",
+    "isabelle_run_code",
+)
 
 
 class LoadClient(FakeClient):
@@ -39,10 +44,25 @@ class LoadClient(FakeClient):
         super().__init__()
         self.answer = answer
 
-    async def load_document(self, session_id, text, thy_name=None, imports=None,  # type: ignore[override]
-                            timeout=None, report=False, lease_id=None):
-        await super().load_document(session_id, text, thy_name=thy_name, imports=imports,
-                                    timeout=timeout, report=report, lease_id=lease_id)
+    async def load_document(
+        self,
+        session_id,
+        text,
+        thy_name=None,
+        imports=None,  # type: ignore[override]
+        timeout=None,
+        report=False,
+        lease_id=None,
+    ):
+        await super().load_document(
+            session_id,
+            text,
+            thy_name=thy_name,
+            imports=imports,
+            timeout=timeout,
+            report=report,
+            lease_id=lease_id,
+        )
         return copy.deepcopy(self.answer)
 
 
@@ -71,8 +91,9 @@ def tool_answers(tmp_path: Path, answer: Dict[str, Any]) -> Dict[str, Any]:
     def call(coro: Any) -> Any:
         return json.loads(asyncio.run(coro))
 
-    (attempt,) = call(lsp_app.isabelle_multi_attempt(file_path=f, line=2,
-                                                     candidates=["lemma b: True by simp"]))
+    (attempt,) = call(
+        lsp_app.isabelle_multi_attempt(file_path=f, line=2, candidates=["lemma b: True by simp"])
+    )
     return {
         "isabelle_open": call(lsp_app.isabelle_open(file_path=f)),
         "isabelle_sync": call(lsp_app.isabelle_sync(file_path=f)),
@@ -85,8 +106,12 @@ def tool_answers(tmp_path: Path, answer: Dict[str, Any]) -> Dict[str, Any]:
 def lost(answer: Dict[str, Any], shown: Dict[str, Any]) -> List[str]:
     """The fields the server set that do not reach the agent as the server sent them."""
     from mcp_servers.lsp.app import LOAD_HIDDEN  # noqa: PLC0415
-    return sorted(k for k, v in answer.items()
-                  if k not in LOAD_HIDDEN and v not in (None, "", []) and shown.get(k) != v)
+
+    return sorted(
+        k
+        for k, v in answer.items()
+        if k not in LOAD_HIDDEN and v not in (None, "", []) and shown.get(k) != v
+    )
 
 
 @pytest.mark.parametrize("tool", TOOLS)
@@ -99,12 +124,14 @@ def test_every_field_of_the_servers_load_model_reaches_the_agent(tmp_path: Path,
 
 def test_every_hidden_name_is_a_field_of_the_servers_load_model() -> None:
     from mcp_servers.lsp.app import LOAD_HIDDEN  # noqa: PLC0415
+
     stale = sorted(set(LOAD_HIDDEN) - set(DocumentLoadResponse.model_fields))
     assert not stale, stale
 
 
 def test_the_binding_keeps_every_field_of_the_load(tmp_path: Path) -> None:
     from mcp_servers.lsp import server as lsp_server  # noqa: PLC0415
+
     answer = model_answer()
     tool_answers(tmp_path, answer)
     (binding,) = lsp_server.pool._bindings.values()  # pylint: disable=protected-access
@@ -115,12 +142,18 @@ def _killed_load_answer(api: Any, monkeypatch: Any) -> Dict[str, Any]:  # noqa: 
     """The server's answer to a load whose prover was killed by signal 9 (a 200 ``prover_died``
     with the judge's fields), built by the real route on the fake JVM."""
     from tests.memory.test_prover_death import TEXT, _killed_load  # noqa: PLC0415
+
     world = W.World()
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS)
     s = W.make_session(sm, world)
-    s.load_document = _killed_load(s, world, [  # type: ignore[method-assign]
-        {"i": 0, "line": 1, "kind": "theory", "status": "ok", "messages": []}])
+    s.load_document = _killed_load(
+        s,
+        world,
+        [  # type: ignore[method-assign]
+            {"i": 0, "line": 1, "kind": "theory", "status": "ok", "messages": []}
+        ],
+    )
     r = api(sm).put(f"{W.U}/document", json={"text": TEXT, "report": True}, headers=W.LEASE)
     assert r.status_code == 200, r.text
     return r.json()
@@ -128,7 +161,8 @@ def _killed_load_answer(api: Any, monkeypatch: Any) -> Dict[str, Any]:  # noqa: 
 
 @pytest.mark.parametrize("tool", TOOLS)
 def test_every_field_of_a_server_built_load_answer_reaches_the_agent(
-        api: Any, monkeypatch: Any, tmp_path: Path, tool: str) -> None:  # noqa: F811
+    api: Any, monkeypatch: Any, tmp_path: Path, tool: str
+) -> None:  # noqa: F811
     answer = _killed_load_answer(api, monkeypatch)
     assert answer["error_kind"] == "prover_died" and answer["killed_by"] == "signal_9", answer
     shown = tool_answers(tmp_path, answer)[tool]
@@ -141,5 +175,6 @@ def test_a_field_the_server_left_empty_is_not_shown() -> None:
     """A load with a report has an empty ``output``; null, an empty text and an empty list say
     nothing to the agent."""
     from mcp_servers.lsp.app import _verdict  # noqa: PLC0415
+
     out = _verdict({"success": True, "output": "", "oracles": [], "note": None, "theory": "T"})
     assert out == {"success": True, "theory": "T"}, out

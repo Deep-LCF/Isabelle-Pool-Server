@@ -36,7 +36,13 @@ REMOVED = REMOVED_ROW_FIELDS + ("awaiting_check",)
 
 def clean(**kw: Any) -> Dict[str, Any]:
     """The check's answer for a proof Isabelle accepts whose own theorem holds no oracle (§1)."""
-    out: Dict[str, Any] = {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}
+    out: Dict[str, Any] = {
+        "checked": True,
+        "skip_proof": False,
+        "oracles": [],
+        "rests_on": [],
+        "error": None,
+    }
     out.update(kw)
     return out
 
@@ -45,8 +51,9 @@ def sorried(*names: str) -> Dict[str, Any]:
     return clean(skip_proof=True, oracles=["skip_proof"], rests_on=list(names))
 
 
-def cmd(i: int, kind: str, line: int, col: int = 1, status: str = "ok",
-        error: Optional[str] = None) -> Dict[str, Any]:
+def cmd(
+    i: int, kind: str, line: int, col: int = 1, status: str = "ok", error: Optional[str] = None
+) -> Dict[str, Any]:
     c = tir._cmd(i, kind, line, col)  # pylint: disable=protected-access
     c["status"] = status
     c["messages"] = [{"sev": "error", "text": error}] if error else []
@@ -57,30 +64,43 @@ class Sess(tir._FSess):  # pylint: disable=protected-access
     """The isolation round's fill fake with a check table keyed by (host, text) (CONTRACT §1) and a
     report per load, in order (the job starts on its commands: no POST load here); the last one
     stands for any later load."""
+
     fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
 
-    def __init__(self, checks: Dict[Any, Dict[str, Any]], reports: List[Dict[str, Any]], **kw: Any) -> None:
+    def __init__(
+        self, checks: Dict[Any, Dict[str, Any]], reports: List[Dict[str, Any]], **kw: Any
+    ) -> None:
         super().__init__(**kw)
         self.table, self.reports, self.checks = checks, reports, []  # type: ignore[var-annotated]
 
     def fill_check_at_command(self, index: int, text: str, check_s: int) -> Any:
         self.checks.append((index, text, len(self.loads)))
-        return self.table.get((index, text)) or {"checked": False, "error": f"no answer for {text!r}"}
+        return self.table.get((index, text)) or {
+            "checked": False,
+            "error": f"no answer for {text!r}",
+        }
 
     def load_document(self, text: str, *a: Any, **k: Any) -> Any:
         out = super().load_document(text, *a, **k)
         n = len(self.loads)
         self.texts = getattr(self, "texts", []) + [text]
-        self.last_chunk_report = {"report": self.reports[min(n, len(self.reports)) - 1] if self.reports
-                                  else {"success": True, "commands": []}}
+        self.last_chunk_report = {
+            "report": self.reports[min(n, len(self.reports)) - 1]
+            if self.reports
+            else {"success": True, "commands": []}
+        }
         return out
 
 
 def hammer(table: Dict[int, str]) -> Any:
     def run(_s: Any, index: int, _g: int, _isar: bool) -> Any:
         method = table.get(index)
-        return {"found": True, "subgoals": 1,
-                "results": [f"Try this: {method} (2 ms)"] if method else ["No proof found"]}
+        return {
+            "found": True,
+            "subgoals": 1,
+            "results": [f"Try this: {method} (2 ms)"] if method else ["No proof found"],
+        }
+
     return run
 
 
@@ -98,6 +118,7 @@ def run_job(sess: Sess, text: str, cmds: List[Dict[str, Any]], **kw: Any) -> Any
         while job.status not in TERMINAL:
             await asyncio.sleep(0.02)
         return job
+
     return asyncio.run(go())
 
 
@@ -123,11 +144,21 @@ def test_a_proof_using_another_target_of_the_job_reads_rests_on_sorry_and_never_
     """a is proved by try0; b's proof uses a, which still has ``sorry`` in the job's document: b's
     own theorem holds skip_proof, so b is not proved. No row ever reads ``awaiting_check``."""
     seen: List[str] = []
-    final = {"success": True, "commands": [cmd(0, "lemma", 1), cmd(1, "by", 1, 14), cmd(2, "lemma", 2),
-                                           cmd(3, "sorry", 2, 14)]}
-    sess = Sess({(0, "by simp"): clean(), (2, "using a by simp"): sorried("a")},
-                [final],
-                probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM}, hammer=hammer({2: "using a by simp"}))
+    final = {
+        "success": True,
+        "commands": [
+            cmd(0, "lemma", 1),
+            cmd(1, "by", 1, 14),
+            cmd(2, "lemma", 2),
+            cmd(3, "sorry", 2, 14),
+        ],
+    }
+    sess = Sess(
+        {(0, "by simp"): clean(), (2, "using a by simp"): sorried("a")},
+        [final],
+        probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM},
+        hammer=hammer({2: "using a by simp"}),
+    )
 
     async def go() -> Any:
         job = tir._start(tir._FMgr(), sess, TWO, TWO_CMDS, try0_s=1)  # pylint: disable=protected-access
@@ -144,29 +175,67 @@ def test_a_proof_using_another_target_of_the_job_reads_rests_on_sorry_and_never_
 
 
 def test_the_row_body_carries_no_removed_field() -> None:
-    sess = Sess({(0, "by simp"): clean()}, [{"success": True, "commands": [
-        cmd(0, "lemma", 1), cmd(1, "by", 1, 14), cmd(2, "lemma", 2), cmd(3, "sorry", 2, 14)]}],
-                probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM}, hammer=hammer({}))
+    sess = Sess(
+        {(0, "by simp"): clean()},
+        [
+            {
+                "success": True,
+                "commands": [
+                    cmd(0, "lemma", 1),
+                    cmd(1, "by", 1, 14),
+                    cmd(2, "lemma", 2),
+                    cmd(3, "sorry", 2, 14),
+                ],
+            }
+        ],
+        probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM},
+        hammer=hammer({}),
+    )
     job = run_job(sess, TWO, TWO_CMDS, try0_s=1)
     for row in job.to_dict()["results"]:
         assert not set(REMOVED) & set(row), row
         assert {"rests_on", "confirmed", "tried", "cut_by"} <= set(row)
-    assert not any(hasattr(r, f) for r in job.results for f in
-                   ("depends_on", "may_links", "lemma_rests_on", "candidate", "pending", "final_check_refused"))
+    assert not any(
+        hasattr(r, f)
+        for r in job.results
+        for f in (
+            "depends_on",
+            "may_links",
+            "lemma_rests_on",
+            "candidate",
+            "pending",
+            "final_check_refused",
+        )
+    )
 
 
 def test_an_oracle_other_than_skip_proof_makes_a_proved_row_that_names_it() -> None:
     """Owner D3 (seventh round): a row whose proof rests on `eval` is proved, ``oracles`` named."""
-    sess = Sess({(2, "by eval"): clean(oracles=["Code_Evaluation.eval"])}, [],
-                hammer=hammer({2: "by eval"}))
+    sess = Sess(
+        {(2, "by eval"): clean(oracles=["Code_Evaluation.eval"])}, [], hammer=hammer({2: "by eval"})
+    )
     b = run_job(sess, TWO, TWO_CMDS).to_dict()["results"][1]
-    assert b["outcome"] == "proved" and b["method"] == "by eval" and b["oracles"] == ["Code_Evaluation.eval"]
+    assert (
+        b["outcome"] == "proved"
+        and b["method"] == "by eval"
+        and b["oracles"] == ["Code_Evaluation.eval"]
+    )
 
 
 def test_a_reading_that_raised_is_an_error_row_that_says_so() -> None:
-    sess = Sess({(2, "by simp"): {"checked": False, "skip_proof": False, "oracles": [], "rests_on": [],
-                                  "error": "could not be read: Failed to finish proof"}},
-                [], hammer=hammer({2: "by simp"}))
+    sess = Sess(
+        {
+            (2, "by simp"): {
+                "checked": False,
+                "skip_proof": False,
+                "oracles": [],
+                "rests_on": [],
+                "error": "could not be read: Failed to finish proof",
+            }
+        },
+        [],
+        hammer=hammer({2: "by simp"}),
+    )
     b = run_job(sess, TWO, TWO_CMDS).to_dict()["results"][1]
     assert b["outcome"] == "error" and "could not be read: Failed to finish proof" in b["reason"]
 
@@ -175,13 +244,26 @@ def test_a_reading_that_raised_is_an_error_row_that_says_so() -> None:
 
 
 def test_the_final_load_confirms_each_kept_proof_and_rereads_none() -> None:
-    final = {"success": True, "commands": [cmd(0, "lemma", 1), cmd(1, "by", 1, 14), cmd(2, "lemma", 2),
-                                           cmd(3, "by", 2, 14)]}
-    sess = Sess({(0, "by simp"): clean(), (2, "by simp"): clean()}, [final],
-                hammer=hammer({0: "by simp", 2: "by simp"}))
+    final = {
+        "success": True,
+        "commands": [
+            cmd(0, "lemma", 1),
+            cmd(1, "by", 1, 14),
+            cmd(2, "lemma", 2),
+            cmd(3, "by", 2, 14),
+        ],
+    }
+    sess = Sess(
+        {(0, "by simp"): clean(), (2, "by simp"): clean()},
+        [final],
+        hammer=hammer({0: "by simp", 2: "by simp"}),
+    )
     job = run_job(sess, TWO, TWO_CMDS)
     body = job.to_dict()
-    assert [(r["outcome"], r["confirmed"]) for r in body["results"]] == [("proved", True), ("proved", True)]
+    assert [(r["outcome"], r["confirmed"]) for r in body["results"]] == [
+        ("proved", True),
+        ("proved", True),
+    ]
     assert body["final_check"]["status"] == "confirmed" and body["final_check"]["loads"] == 1
     assert [n for _i, _t, n in sess.checks] == [0, 0]  # each in its step, none after a load
 
@@ -189,12 +271,29 @@ def test_the_final_load_confirms_each_kept_proof_and_rereads_none() -> None:
 def test_a_proof_the_final_load_rejects_is_dropped_with_isabelles_error() -> None:
     """The final load marks b's ``by simp`` failed: b leaves patched_text (``confirmed: false``,
     Isabelle's error in its reason), and the text it leaves is loaded once more."""
-    bad = {"success": False, "commands": [cmd(0, "lemma", 1), cmd(1, "by", 1, 14), cmd(2, "lemma", 2),
-                                          cmd(3, "by", 2, 14, "failed", "Failed to finish proof")]}
-    again = {"success": True, "commands": [cmd(0, "lemma", 1), cmd(1, "by", 1, 14), cmd(2, "lemma", 2),
-                                           cmd(3, "sorry", 2, 14)]}
-    sess = Sess({(0, "by simp"): clean(), (2, "by simp"): clean()},
-                [bad, again], hammer=hammer({0: "by simp", 2: "by simp"}))
+    bad = {
+        "success": False,
+        "commands": [
+            cmd(0, "lemma", 1),
+            cmd(1, "by", 1, 14),
+            cmd(2, "lemma", 2),
+            cmd(3, "by", 2, 14, "failed", "Failed to finish proof"),
+        ],
+    }
+    again = {
+        "success": True,
+        "commands": [
+            cmd(0, "lemma", 1),
+            cmd(1, "by", 1, 14),
+            cmd(2, "lemma", 2),
+            cmd(3, "sorry", 2, 14),
+        ],
+    }
+    sess = Sess(
+        {(0, "by simp"): clean(), (2, "by simp"): clean()},
+        [bad, again],
+        hammer=hammer({0: "by simp", 2: "by simp"}),
+    )
     job = run_job(sess, TWO, TWO_CMDS)
     body = job.to_dict()
     a, b = body["results"]
@@ -208,12 +307,25 @@ def test_a_proof_the_final_load_rejects_is_dropped_with_isabelles_error() -> Non
 def test_a_command_before_the_proof_on_its_line_is_not_the_proofs() -> None:
     """``lemma b: "B" sorry`` -> ``lemma b: "B" by simp``: a failed ``lemma`` command at column 1
     is not b's proof (it starts before column 14)."""
-    final = {"success": False, "commands": [cmd(0, "lemma", 1), cmd(1, "by", 1, 14),
-                                            cmd(2, "lemma", 2, 1, "failed", "Bad statement"), cmd(3, "by", 2, 14)]}
-    sess = Sess({(0, "by simp"): clean(), (2, "by simp"): clean()}, [final],
-                hammer=hammer({0: "by simp", 2: "by simp"}))
+    final = {
+        "success": False,
+        "commands": [
+            cmd(0, "lemma", 1),
+            cmd(1, "by", 1, 14),
+            cmd(2, "lemma", 2, 1, "failed", "Bad statement"),
+            cmd(3, "by", 2, 14),
+        ],
+    }
+    sess = Sess(
+        {(0, "by simp"): clean(), (2, "by simp"): clean()},
+        [final],
+        hammer=hammer({0: "by simp", 2: "by simp"}),
+    )
     body = run_job(sess, TWO, TWO_CMDS).to_dict()
-    assert [(r["outcome"], r["confirmed"]) for r in body["results"]] == [("proved", True), ("proved", True)]
+    assert [(r["outcome"], r["confirmed"]) for r in body["results"]] == [
+        ("proved", True),
+        ("proved", True),
+    ]
 
 
 def test_an_end_with_no_final_load_leaves_confirmed_null() -> None:
@@ -242,25 +354,59 @@ SPLIT = 'lemma s: "C & D" sorry\n'
 SPLIT_CMDS = [cmd(0, "lemma", 1), cmd(1, "sorry", 1, 18)]
 
 
-PASS2 = {"success": True, "commands": [cmd(0, "lemma", 1), cmd(1, "apply", 1, 18), cmd(2, "subgoal", 2),
-                                       cmd(3, "sorry", 2, 9), cmd(4, "subgoal", 3), cmd(5, "sorry", 3, 9),
-                                       cmd(6, "done", 4)]}
+PASS2 = {
+    "success": True,
+    "commands": [
+        cmd(0, "lemma", 1),
+        cmd(1, "apply", 1, 18),
+        cmd(2, "subgoal", 2),
+        cmd(3, "sorry", 2, 9),
+        cmd(4, "subgoal", 3),
+        cmd(5, "sorry", 3, 9),
+        cmd(6, "done", 4),
+    ],
+}
 
 
 def test_a_leaf_the_final_load_rejects_is_dropped_and_its_split_closed_again() -> None:
-    final = {"success": False, "commands": [
-        cmd(0, "lemma", 1), cmd(1, "apply", 1, 18), cmd(2, "subgoal", 2), cmd(3, "by", 2, 9),
-        cmd(4, "subgoal", 3), cmd(5, "by", 3, 9, "failed", "Failed to apply proof method"), cmd(6, "done", 4)]}
-    again = {"success": True, "commands": [
-        cmd(0, "lemma", 1), cmd(1, "apply", 1, 18), cmd(2, "subgoal", 2), cmd(3, "by", 2, 9),
-        cmd(4, "subgoal", 3), cmd(5, "sorry", 3, 9), cmd(6, "done", 4)]}
+    final = {
+        "success": False,
+        "commands": [
+            cmd(0, "lemma", 1),
+            cmd(1, "apply", 1, 18),
+            cmd(2, "subgoal", 2),
+            cmd(3, "by", 2, 9),
+            cmd(4, "subgoal", 3),
+            cmd(5, "by", 3, 9, "failed", "Failed to apply proof method"),
+            cmd(6, "done", 4),
+        ],
+    }
+    again = {
+        "success": True,
+        "commands": [
+            cmd(0, "lemma", 1),
+            cmd(1, "apply", 1, 18),
+            cmd(2, "subgoal", 2),
+            cmd(3, "by", 2, 9),
+            cmd(4, "subgoal", 3),
+            cmd(5, "sorry", 3, 9),
+            cmd(6, "done", 4),
+        ],
+    }
 
     def ham(s: Any, i: int, _g: int, _isar: bool) -> Any:
-        return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]} if s.pass2 else NONE
+        return (
+            {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
+            if s.pass2
+            else NONE
+        )
 
-    sess = Sess({(2, "by simp"): clean(), (4, "by simp"): clean()},
-                [PASS2, final, again],
-                probes={0: tir.CONJ, ("p2", 2): tir.ATOM, ("p2", 4): tir.ATOM}, hammer=ham)
+    sess = Sess(
+        {(2, "by simp"): clean(), (4, "by simp"): clean()},
+        [PASS2, final, again],
+        probes={0: tir.CONJ, ("p2", 2): tir.ATOM, ("p2", 4): tir.ATOM},
+        hammer=ham,
+    )
     job = run_job(sess, SPLIT, SPLIT_CMDS, split=True)
     body = job.to_dict()
     s = body["results"][0]
@@ -268,5 +414,7 @@ def test_a_leaf_the_final_load_rejects_is_dropped_and_its_split_closed_again() -
     assert (first["outcome"], first["confirmed"]) == ("proved", True)
     assert second["outcome"] == "error" and second["confirmed"] is False
     assert "Failed to apply proof method" in second["reason"]
-    assert s["outcome"] == "split" and "subgoal by simp\nsubgoal sorry\ndone" in body["patched_text"]
+    assert (
+        s["outcome"] == "split" and "subgoal by simp\nsubgoal sorry\ndone" in body["patched_text"]
+    )
     assert body["final_check"]["status"] == "dropped"

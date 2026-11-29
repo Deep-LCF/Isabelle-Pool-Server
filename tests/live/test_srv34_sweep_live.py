@@ -15,7 +15,8 @@ LOADS = 6
 
 
 def test_the_sweep_leaves_a_session_alone_while_its_document_reloads(
-        second_server: Callable[..., Api]) -> None:
+    second_server: Callable[..., Api],
+) -> None:
     api = second_server(ISABELLE_CLEANUP_INTERVAL="1")
     with api.session(label="srv34") as s:
         for k in range(LOADS):  # a new theory name each time: the load resets the prover

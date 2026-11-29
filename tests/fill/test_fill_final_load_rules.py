@@ -7,6 +7,7 @@ The reviewer's scratch tests (``r4audit_FILL/test_fill_r4.py`` ``test_r2…``, `
 wrong at ``840b3f5``. Also the surviving mutants F1, F2 (``why_not``'s mark and tier), F8 (the
 final load's memory error) and S2 (``_end_fill`` loads after a stop or a lost session).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -78,7 +79,9 @@ class _OomSess(_CheckSess):
     def load_document(self, text: str, *_a: Any, **_k: Any) -> Any:
         self.loads.append(time.time())
         self.pass2 = True
-        self.last_chunk_report = {"report": {"success": False, "error": "Interrupt", "commands": []}}
+        self.last_chunk_report = {
+            "report": {"success": False, "error": "Interrupt", "commands": []}
+        }
         return type("R", (), {"success": False, "error": "Interrupt", "timed_out": False})()
 
 
@@ -91,9 +94,11 @@ def test_r3_a_memory_error_of_the_final_load_at_critical_is_the_loads_own() -> N
     """The load runs out of memory at critical: the load's own out-of-store line (read since the
     load began) counts, the document is reset, and nothing else stops (kills F8; the memory round,
     sub-decision ①: no suspension)."""
-    sess = _OomSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans(), (4, "using b by simp"): _ans()},
-                    probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
-                    hammer=_hammer({2: "using a by simp", 4: "using b by simp"}))
+    sess = _OomSess(
+        {(0, "by simp"): _ans(), (2, "using a by simp"): _ans(), (4, "using b by simp"): _ans()},
+        probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
+        hammer=_hammer({2: "using a by simp", 4: "using b by simp"}),
+    )
 
     async def go() -> Any:
         mgr = _CriticalMgr()
@@ -104,7 +109,11 @@ def test_r3_a_memory_error_of_the_final_load_at_critical_is_the_loads_own() -> N
     mgr, job = asyncio.run(go())
     body = job.to_dict()
     fc = body["final_check"]
-    assert fc["status"] == "not_confirmed" and "out of memory" in fc["reason"] and "Run out of store" in fc["reason"]
+    assert (
+        fc["status"] == "not_confirmed"
+        and "out of memory" in fc["reason"]
+        and "Run out of store" in fc["reason"]
+    )
     assert sess.resets == 1
     assert sess.since and sess.since[-1] >= sess.loads[-1] - 1.0  # read since the load began
     assert getattr(mgr, "memory_suspension", None) is None  # no server-wide part
@@ -130,8 +139,16 @@ def test_r4_no_final_load_starts_after_max_total_s() -> None:
 
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
-        job = clock.sync(tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1,  # pylint: disable=protected-access
-                                    max_total_s=0.5))
+        job = clock.sync(
+            tir._start(
+                mgr,
+                sess,
+                tir.THREE,
+                tir.THREE_CMDS,
+                try0_s=1,  # pylint: disable=protected-access
+                max_total_s=0.5,
+            )
+        )
         await _until(lambda: job.status in TERMINAL)
         return job
 
@@ -140,7 +157,10 @@ def test_r4_no_final_load_starts_after_max_total_s() -> None:
     body = job.to_dict()
     a, b, c = body["results"]
     assert sess.loads == []
-    assert body["final_check"]["status"] == "not_run" and "max_total_s" in body["final_check"]["reason"]
+    assert (
+        body["final_check"]["status"] == "not_run"
+        and "max_total_s" in body["final_check"]["reason"]
+    )
     assert body["final_check"]["cause"] == "max_total_s"
     assert [(r["outcome"], r["confirmed"]) for r in (a, b, c)] == [("proved", None)] * 3
 
@@ -154,8 +174,14 @@ def test_a4_the_eta_counts_the_final_check_and_no_step_during_it() -> None:
 
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
-        job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1,  # pylint: disable=protected-access
-                         first_load_s=2.0)
+        job = tir._start(
+            mgr,
+            sess,
+            tir.THREE,
+            tir.THREE_CMDS,
+            try0_s=1,  # pylint: disable=protected-access
+            first_load_s=2.0,
+        )
         before = job.eta(0.0)  # nothing ran yet: the steps, and a check of no row yet
         await _until(lambda: job.final_phase)
         mid = job.to_dict()
@@ -197,15 +223,28 @@ def _lost(helper_lost: bool) -> Any:
     """parallel=2. The main session proves a (try0) and then c; one step returns the hook's
     prover_died override (G19): the helper's (``helper_lost``) or the main session's own."""
     from server.app.fill import fill_sorries  # pylint: disable=import-outside-toplevel
-    sess = _CheckSess({(0, "by simp"): _ans(), (4, "using a by simp"): _ans()},
-                      probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
-                      hammer=_hammer({4: "using a by simp"}),
-                      reload_report={"success": True, "commands": [
-                          C(0, "lemma", 1), C(1, "by", 1, 14), C(2, "lemma", 2), C(3, "sorry", 2, 14),
-                          C(4, "lemma", 3), C(5, "using", 3, 14), C(6, "by", 3, 22)]})
+
+    sess = _CheckSess(
+        {(0, "by simp"): _ans(), (4, "using a by simp"): _ans()},
+        probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
+        hammer=_hammer({4: "using a by simp"}),
+        reload_report={
+            "success": True,
+            "commands": [
+                C(0, "lemma", 1),
+                C(1, "by", 1, 14),
+                C(2, "lemma", 2),
+                C(3, "sorry", 2, 14),
+                C(4, "lemma", 3),
+                C(5, "using", 3, 14),
+                C(6, "by", 3, 22),
+            ],
+        },
+    )
 
     class _Slow(tir._FSess):  # pylint: disable=protected-access
         fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
+
         def fill_probe_at_command(self, *a: Any) -> Any:
             time.sleep(0.6)
             return tir.ATOM
@@ -252,7 +291,11 @@ def test_r6_a_lost_helper_does_not_stop_the_final_check() -> None:
     assert body["final_check"]["status"] == "confirmed" and len(sess.loads) == 1
     a, _b, c = body["results"]
     assert a["outcome"] == "proved" and a["confirmed"] is True
-    assert c["outcome"] == "proved" and c["confirmed"] is True and "using a by simp" in body["patched_text"]
+    assert (
+        c["outcome"] == "proved"
+        and c["confirmed"] is True
+        and "using a by simp" in body["patched_text"]
+    )
 
 
 def test_a4_a_lost_own_session_runs_no_final_check() -> None:

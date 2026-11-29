@@ -13,8 +13,18 @@ from __future__ import annotations
 
 import signal
 from dataclasses import dataclass, field
-from typing import (Any, Callable, Dict, FrozenSet, Iterable, Iterator, List, NamedTuple,
-                    Optional, Tuple)
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    FrozenSet,
+    Iterable,
+    Iterator,
+    List,
+    NamedTuple,
+    Optional,
+    Tuple,
+)
 
 import psutil
 

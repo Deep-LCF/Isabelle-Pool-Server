@@ -1,4 +1,5 @@
 """Pure response-shaping helpers shared by the v1 route modules (no I/O)."""
+
 from typing import Any, Optional
 
 from server.app.core.config import Server

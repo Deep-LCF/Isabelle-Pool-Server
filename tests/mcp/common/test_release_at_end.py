@@ -14,6 +14,7 @@ survive (``r5audit_MCP/mutate.py``).
   (the server's own job, a row tried and one never tried).
 
 Fakes only: no server."""
+
 from __future__ import annotations
 
 import asyncio
@@ -39,6 +40,7 @@ def _call(coro: Any) -> Dict[str, Any]:
 @pytest.fixture(name="lsp")
 def _lsp():
     from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp_server.pool, _Died200()
     saved = pool._client  # pylint: disable=protected-access
     pool._client = fake  # pylint: disable=protected-access
@@ -57,14 +59,33 @@ def test_c1_m8_the_fill_poll_shapes_a_session_gone_answer(tmp_path, lsp, monkeyp
     lost-session line), the binding drops the session; never the guard's bare translation."""
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp.config import Config  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp
     monkeypatch.setattr(Config, "FILL_POLL_S", 0.0)
-    record = {"status": "error", "n": 1, "done": 1, "filled": 0, "error": "its prover died",
-              "stopped_by": "session_lost", "patched_text": "",
-              "final_check": {"status": "not_run", "cause": "session_lost", "loads": 0,
-                              "reason": "its prover died"},
-              "results": [{"index": 3, "line": 2, "outcome": "skipped", "method": None,
-                           "reason": "not tried: its prover died"}]}
+    record = {
+        "status": "error",
+        "n": 1,
+        "done": 1,
+        "filled": 0,
+        "error": "its prover died",
+        "stopped_by": "session_lost",
+        "patched_text": "",
+        "final_check": {
+            "status": "not_run",
+            "cause": "session_lost",
+            "loads": 0,
+            "reason": "its prover died",
+        },
+        "results": [
+            {
+                "index": 3,
+                "line": 2,
+                "outcome": "skipped",
+                "method": None,
+                "reason": "not tried: its prover died",
+            }
+        ],
+    }
 
     async def gone(sid, lease_id=None):
         raise _err(404, {**GONE, "fill_job": record}, "GET")
@@ -85,6 +106,7 @@ def test_c1_m9_a_read_that_lost_its_binding_asks_no_job_status(tmp_path, lsp):
     it would read "no job" (a 404) as the job ending during the read, and answer
     ``fill_ended_during_call`` instead of the read's own ``discarded``."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp
     f = _thy(tmp_path, "Read")
     sid = _start_job(pool, fake, f)
@@ -121,15 +143,22 @@ class _BusyUntil(_StepwiseFake):
     async def close_session(self, sid, lease_id=None):
         if time.monotonic() < self.busy.get(sid, 0.0):
             req = httpx.Request("DELETE", f"http://t/api/v1/sessions/{sid}")
-            raise httpx.HTTPStatusError("409", request=req, response=httpx.Response(
-                409, json={"error": "session_busy", "state": "unchanged",
-                           "retry": "after_seconds"}, request=req))
+            raise httpx.HTTPStatusError(
+                "409",
+                request=req,
+                response=httpx.Response(
+                    409,
+                    json={"error": "session_busy", "state": "unchanged", "retry": "after_seconds"},
+                    request=req,
+                ),
+            )
         self.closed_at[sid] = time.monotonic() - self.t0
         return await super().close_session(sid, lease_id)
 
 
 def _stepwise(fake: Any, body: Any) -> Any:
     from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
+
     saved = sw.pool._client  # pylint: disable=protected-access
     sw.pool._client = fake  # pylint: disable=protected-access
     try:
@@ -165,6 +194,7 @@ def test_c2_m5_the_end_closes_every_session_at_once():
     """The connection holds a busy theory (refused for 1.2 s) and a free batch record: the end
     offers both closes at once, so the free one is closed at once, not after the busy one."""
     from mcp_servers.common import KIND_BATCH  # pylint: disable=import-outside-toplevel
+
     fake = _BusyUntil()
 
     def body(sw):
@@ -196,6 +226,7 @@ def test_c3_m2_the_shared_release_runs_after_the_session_manager_ended_every_run
     scratch session such an end leaves is then closed too), never inside it."""
     from starlette.applications import Starlette  # pylint: disable=import-outside-toplevel
     from mcp_servers.common.connections import Connections, http_app  # pylint: disable=import-outside-toplevel
+
     order: List[str] = []
 
     @contextlib.asynccontextmanager

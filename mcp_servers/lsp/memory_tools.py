@@ -28,9 +28,7 @@ async def isabelle_list_sessions(ctx: Optional[Context] = None) -> str:
         facts = await c.memory_status()
         pool.registry.merge(facts.get("sessions") or [])
         pool.registry.mark_missing(facts.get("sessions") or [])
-    except (
-        Exception
-    ):  # pylint: disable=broad-exception-caught  # local view still useful
+    except Exception:  # pylint: disable=broad-exception-caught  # local view still useful
         pass
     return _j(
         {
@@ -67,7 +65,5 @@ async def isabelle_release_idle(max_idle_s: int = 0, ctx: Optional[Context] = No
     call (nothing repeats it for you). Only your own files are released, never
     another agent's."""
     scratch = await pool.scratch.retire_idle_scratch(0.0)
-    files = (
-        await pool.release_idle_bindings(float(max_idle_s), ctx=ctx) if max_idle_s > 0 else []
-    )
+    files = await pool.release_idle_bindings(float(max_idle_s), ctx=ctx) if max_idle_s > 0 else []
     return _j({"scratch_closed": scratch, "files_released": files})

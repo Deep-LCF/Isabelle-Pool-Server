@@ -27,8 +27,15 @@ class Server:
         self.base, self.name = base, name
         self.http = httpx.Client(base_url=base, timeout=300)
 
-    def call(self, method: str, path: str, body: Optional[Dict[str, Any]] = None,
-             lease: Optional[str] = None, quiet: bool = False, **params: Any) -> "Answer":
+    def call(
+        self,
+        method: str,
+        path: str,
+        body: Optional[Dict[str, Any]] = None,
+        lease: Optional[str] = None,
+        quiet: bool = False,
+        **params: Any,
+    ) -> "Answer":
         headers = {"X-Lease-Id": lease} if lease else {}
         r = self.http.request(method, path, json=body, headers=headers, params=params or None)
         answer = Answer(r)
@@ -40,8 +47,12 @@ class Server:
         return answer
 
     def session(self, label: str, theories: Optional[list] = None) -> "Session":
-        r = self.call("POST", SESSIONS, {"theories": theories or ["Main"], "field": "HOL",
-                                         "label": label}, quiet=True)
+        r = self.call(
+            "POST",
+            SESSIONS,
+            {"theories": theories or ["Main"], "field": "HOL", "label": label},
+            quiet=True,
+        )
         assert r.status == 200, r.body
         return Session(self, r.body["session_id"], r.body["lease_id"])
 
@@ -67,7 +78,9 @@ class Session:
     def __init__(self, server: Server, sid: str, lease: str) -> None:
         self.server, self.sid, self.lease = server, sid, lease
 
-    def call(self, method: str, tail: str, body: Optional[Dict[str, Any]] = None, **kw: Any) -> Answer:
+    def call(
+        self, method: str, tail: str, body: Optional[Dict[str, Any]] = None, **kw: Any
+    ) -> Answer:
         return self.server.call(method, f"{SESSIONS}/{self.sid}/{tail}", body, self.lease, **kw)
 
     def step(self, command: str, timeout: float = 60, **kw: Any) -> Answer:
@@ -78,5 +91,7 @@ class Session:
 
 
 def _short(value: Any, limit: int = 600) -> str:
-    text = json.dumps(value, ensure_ascii=False, default=str) if not isinstance(value, str) else value
+    text = (
+        json.dumps(value, ensure_ascii=False, default=str) if not isinstance(value, str) else value
+    )
     return text if len(text) <= limit else text[:limit] + f" … ({len(text)} chars)"

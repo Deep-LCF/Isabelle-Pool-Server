@@ -18,6 +18,7 @@ All raise ``ValueError`` with a client-readable message; the Pydantic models sur
 that as HTTP 422, the router as ``HTTPException(422)``. The strict mode's text guard is
 ``server/app/strict/input_guards.py``.
 """
+
 from __future__ import annotations
 
 import re
@@ -82,20 +83,24 @@ SHORT_THEORY_NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_']{0,99}")
 
 def validate_session_name(value: str, what: str = "field") -> str:
     if not isinstance(value, str) or not SESSION_NAME_RE.fullmatch(value):
-        raise ValueError(f"invalid {what} {value!r}: a session name has letters, digits, '_' "
-                         "and '-' only")
+        raise ValueError(
+            f"invalid {what} {value!r}: a session name has letters, digits, '_' and '-' only"
+        )
     return value
 
 
 def validate_short_theory_name(value: str, what: str = "theory_name") -> str:
     if not isinstance(value, str) or not SHORT_THEORY_NAME_RE.fullmatch(value):
-        raise ValueError(f"invalid {what} {value!r}: a theory name starts with a letter and has "
-                         "letters, digits, '_' and quote marks only (no path)")
+        raise ValueError(
+            f"invalid {what} {value!r}: a theory name starts with a letter and has "
+            "letters, digits, '_' and quote marks only (no path)"
+        )
     return value
 
 
 # --------------------------------------------------------------------------
 # 2. Heap project directories
+
 
 def _allowed_roots(roots: Optional[Iterable[str]] = None) -> list[Path]:
     raw = list(roots) if roots is not None else Heap.ALLOWED_ROOTS

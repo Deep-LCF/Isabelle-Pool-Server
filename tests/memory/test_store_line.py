@@ -39,6 +39,7 @@ def test_b4_n10_the_raise_only_entry_shows_no_pid(proc, monkeypatch):  # noqa: F
 # Second fix round, Part F (the safety net; the reviewer's NET re-audit, 2026-11-23). Its GC
 # tests (F1-F3, F6 M6c) went with the GC pass (the memory round, sub-decision ②).
 
+
 def _out_of_store() -> List[dict]:
     return [a for a in safety_net.actions() if a["kind"] == "out_of_store"]
 
@@ -47,11 +48,18 @@ def test_f4_a_line_a_call_read_is_in_the_safety_nets_facts(api):  # noqa: F811
     """The reviewer's test_net3_4, inverted."""
     from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
     from tests.memory.test_memory_error_scope import STORE, _step, _two_clients, _with_store_line  # noqa: PLC0415
+
     safety_net.reset()
     s, _other, mgr = _two_clients("ok")
     _with_store_line(s)
-    s.canned_step = SmallStepExecuteResult(success=False, error="Interrupt", subgoals=[],
-                                           execution_time=0.1, in_node=True, inserted=True)
+    s.canned_step = SmallStepExecuteResult(
+        success=False,
+        error="Interrupt",
+        subgoals=[],
+        execution_time=0.1,
+        in_node=True,
+        inserted=True,
+    )
     r = _step(api(mgr))
     assert r.status_code == 503 and r.json()["memory_scope"] == "prover_cap"
     got = _out_of_store()
@@ -70,11 +78,14 @@ class _RawLines:
 
 def test_f4_the_entry_keeps_the_lines_own_time_and_is_recorded_once():
     from server.app.memory.session_memory import ProverMemory  # noqa: PLC0415
+
     safety_net.reset()
     s = SimpleNamespace(status=None)  # a session stand-in, with its prover's memory
     s.prover = ProverMemory(s)
     s.session_id = "sess-1"
-    s.backend = type("B", (), {"raw": _RawLines("1700000000000\tRun out of store - interrupting threads")})()
+    s.backend = type(
+        "B", (), {"raw": _RawLines("1700000000000\tRun out of store - interrupting threads")}
+    )()
     assert prover_records.read_store(s, 1.0).line == "Run out of store - interrupting threads"
     assert prover_records.read_store(s, 1.0).line == "Run out of store - interrupting threads"
     got = _out_of_store()
@@ -99,22 +110,39 @@ def test_f4_no_pid_in_the_memory_facts(proc, client):  # noqa: F811
     assert "pid" not in _keys(body), body["safety_net"]
 
 
-PLAIN = SmallStepExecuteResult(success=False, error="Interrupt", subgoals=[], execution_time=0.1,
-                               in_node=True, inserted=True)  # below critical: no memory error
+PLAIN = SmallStepExecuteResult(
+    success=False, error="Interrupt", subgoals=[], execution_time=0.1, in_node=True, inserted=True
+)  # below critical: no memory error
 
 
-FAILED_CHUNK = {"report": {"success": False, "timed_out": False, "commands": [
-    {"i": 0, "line": 1, "kind": "lemma", "status": "ok", "messages": []},
-    {"i": 1, "line": 2, "kind": "by", "status": "failed",
-     "messages": [{"sev": "error", "text": "Interrupt"}]}]}, "execution_time": 0.2}
+FAILED_CHUNK = {
+    "report": {
+        "success": False,
+        "timed_out": False,
+        "commands": [
+            {"i": 0, "line": 1, "kind": "lemma", "status": "ok", "messages": []},
+            {
+                "i": 1,
+                "line": 2,
+                "kind": "by",
+                "status": "failed",
+                "messages": [{"sev": "error", "text": "Interrupt"}],
+            },
+        ],
+    },
+    "execution_time": 0.2,
+}
 
 
 DOC = {"text": "theory T imports Main begin lemma x: True by auto end"}
 
 
 def _chunk(client: Any) -> Any:
-    return client.post(f"/api/v1/sessions/{SID}/verify_chunk", json={"chunk": "lemma x: True by auto"},
-                       headers=LEASE)
+    return client.post(
+        f"/api/v1/sessions/{SID}/verify_chunk",
+        json={"chunk": "lemma x: True by auto"},
+        headers=LEASE,
+    )
 
 
 def _load(client: Any) -> Any:
@@ -123,9 +151,11 @@ def _load(client: Any) -> Any:
 
 def _dead_prover(s: Any, tmp_path: Any, monkeypatch: Any) -> None:
     from server.app.core import procfs  # noqa: PLC0415
+
     (tmp_path / "proc-empty").mkdir()
     monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc-empty"))
-    s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")  # pid known, process gone
+    s.prover.record_pid("999")
+    s.prover.record_heap("size_heap=1")  # pid known, process gone
 
 
 def test_f6_m2a_a_line_from_before_the_call_does_not_count(api):  # noqa: F811
@@ -139,6 +169,7 @@ def test_f6_m2a_a_line_from_before_the_call_does_not_count(api):  # noqa: F811
 
 def test_f6_m2b_the_jvm_is_asked_in_milliseconds():
     from server.app.memory.session_memory import ProverMemory  # noqa: PLC0415
+
     s = SimpleNamespace(status=None)  # a session stand-in, with its prover's memory
     s.prover = ProverMemory(s)
     raw = _RawLines("")
@@ -152,7 +183,9 @@ def test_f6_m2c_a_failed_chunk_whose_prover_printed_the_line_is_a_memory_error(a
     s.canned_chunk = FAILED_CHUNK
     r = _chunk(api(mgr))
     body = r.json()
-    assert r.status_code == 503 and body["memory_scope"] == "prover_cap" and STORE in body["detail"], body
+    assert (
+        r.status_code == 503 and body["memory_scope"] == "prover_cap" and STORE in body["detail"]
+    ), body
 
 
 def test_f6_m2d_a_failed_load_whose_prover_printed_the_line_is_a_memory_error(api):  # noqa: F811
@@ -164,7 +197,9 @@ def test_f6_m2d_a_failed_load_whose_prover_printed_the_line_is_a_memory_error(ap
     assert r.status_code == 503 and body["state"] == "reset" and STORE in body["detail"], body
 
 
-def test_f6_m2e_a_chunk_whose_prover_died_after_the_line_is_a_memory_error(api, tmp_path, monkeypatch):  # noqa: F811
+def test_f6_m2e_a_chunk_whose_prover_died_after_the_line_is_a_memory_error(
+    api, tmp_path, monkeypatch
+):  # noqa: F811
     s, _other, mgr = _two_clients("ok")
     _dead_prover(s, tmp_path, monkeypatch)
     _with_store_line(s, "Failed to recover - exiting")
@@ -173,7 +208,9 @@ def test_f6_m2e_a_chunk_whose_prover_died_after_the_line_is_a_memory_error(api, 
     assert mgr.discarded == [SID]
 
 
-def test_f6_m2f_a_load_whose_prover_died_after_the_line_is_a_memory_error(api, tmp_path, monkeypatch):  # noqa: F811
+def test_f6_m2f_a_load_whose_prover_died_after_the_line_is_a_memory_error(
+    api, tmp_path, monkeypatch
+):  # noqa: F811
     s, _other, mgr = _two_clients("ok")
     _dead_prover(s, tmp_path, monkeypatch)
     _with_store_line(s, "Failed to recover - exiting")
@@ -185,7 +222,8 @@ def test_f6_m2f_a_load_whose_prover_died_after_the_line_is_a_memory_error(api, t
 def test_f6_m2i_a_step_that_succeeded_is_no_memory_error_whatever_stderr_says(api):  # noqa: F811
     s, _other, mgr = _two_clients("ok")
     _with_store_line(s)  # Poly/ML recovered: the step's own answer stands
-    s.canned_step = SmallStepExecuteResult(success=True, error=None, subgoals=[], execution_time=0.1,
-                                           in_node=True, inserted=True)
+    s.canned_step = SmallStepExecuteResult(
+        success=True, error=None, subgoals=[], execution_time=0.1, in_node=True, inserted=True
+    )
     r = _step(api(mgr))
     assert r.status_code == 200 and r.json()["success"] is True, r.json()

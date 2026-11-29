@@ -8,8 +8,14 @@ from fastapi import APIRouter, concurrency
 from fastapi.responses import JSONResponse
 
 from server.app.core.logging import get_logger
-from server.app.errors import (BackendRunningTimeout, Retry, SessionGone, SessionNotFound,
-                               SessionPoisoned, State)
+from server.app.errors import (
+    BackendRunningTimeout,
+    Retry,
+    SessionGone,
+    SessionNotFound,
+    SessionPoisoned,
+    State,
+)
 from server.app.gateway.backend_waits import POISONED_TEXT
 from server.app.errors import ERROR_KIND_SESSION_POISONED
 from server.app.memory.memory_hooks import Call, first_error_text, run_with_memory_hooks, window
@@ -18,8 +24,13 @@ from server.app.memory.timeout_facts import timeout_facts
 from server.app.fill import fill_rows
 from server.app.strict import strict_steps
 from server.app.fill.fill_ends import StoppedBy
-from server.app.smallstep.session_ops import (check_request, current_claim, op_lock, op_wait_s,
-                                             run_op)
+from server.app.smallstep.session_ops import (
+    check_request,
+    current_claim,
+    op_lock,
+    op_wait_s,
+    run_op,
+)
 
 from ..answers import failure_response
 from ..deps import LeasedSession, SessionManagerDep
@@ -38,9 +49,14 @@ _LOADING: Set[str] = set()
 def _in_flight() -> JSONResponse:
     """409: nothing was started; the running job is the one to poll or cancel."""
     return failure_response(
-        409, "fill_in_flight", "a fill_sorries job is already running on this session; nothing "
+        409,
+        "fill_in_flight",
+        "a fill_sorries job is already running on this session; nothing "
         "was started: poll GET …/fill_sorries for it, or DELETE …/fill_sorries to cancel it",
-        State.UNCHANGED, Retry.AFTER_SECONDS, retry_after_s=5)
+        State.UNCHANGED,
+        Retry.AFTER_SECONDS,
+        retry_after_s=5,
+    )
 
 
 @router.post("/api/v1/sessions/{session_id}/fill_sorries", status_code=202)
@@ -78,8 +94,12 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
         except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked
             strict_steps.ran_unchecked(session, exc)
         rep = (session.last_chunk_report or {}).get("report")
-        memory = memory_error.load_undone(session, out, rep,  # reset
-                                          since=window(session))  # Poly/ML's own line
+        memory = memory_error.load_undone(
+            session,
+            out,
+            rep,  # reset
+            since=window(session),
+        )  # Poly/ML's own line
         if memory.line is not None:
             return out, (rep, memory.line, False)
         verdict = None
@@ -87,18 +107,27 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
             # The strict door and the walk: in the strict mode a cheat word, an unnamed goal,
             # any oracle but sorry's or a check that could not run refuses the input (422)
             # and resets the document; a timed-out load is reset and starts no job.
-            verdict = strict_steps.check_document(session, refuse_oracles=True,
-                                                  ok=bool(getattr(out[0], "success", False)),
-                                                  timed_out=bool((rep or {}).get("timed_out")))
+            verdict = strict_steps.check_document(
+                session,
+                refuse_oracles=True,
+                ok=bool(getattr(out[0], "success", False)),
+                timed_out=bool((rep or {}).get("timed_out")),
+            )
         return out, (rep, verdict, memory.unread)
 
     t0 = time.time()
     (_result, override), (loaded, verdict, unread) = await run_op(  # one operation per session
-        session, load_and_report, op_wait_s(request.load_timeout), resets=True)
+        session, load_and_report, op_wait_s(request.load_timeout), resets=True
+    )
     load_s = time.time() - t0  # the final check's typical load, for the job's ETA
     if isinstance(verdict, str):  # out of memory: reset, no job, 503
-        raise await memory_error.failed(session_manager, what="a fill_sorries load",
-                                             state=State.RESET, error_text=verdict, session=session)
+        raise await memory_error.failed(
+            session_manager,
+            what="a fill_sorries load",
+            state=State.RESET,
+            error_text=verdict,
+            session=session,
+        )
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why
         raise SessionPoisoned(POISONED_TEXT)
     report = loaded or {}
@@ -107,19 +136,36 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
     if report.get("timed_out"):  # a timed-out load starts no job
         # what it left and the memory facts, as every timed-out answer carries
         kept = session.background_since is not None and not (
-            verdict is not None and verdict.error)  # a sync keeps its run; else the load reset
+            verdict is not None and verdict.error
+        )  # a sync keeps its run; else the load reset
         state = State.KEPT if kept else State.RESET
-        timed = {"state": state.value, "retry": Retry.LARGER_TIMEOUT.value,
-                 **await timeout_facts(session_manager, session, Retry.LARGER_TIMEOUT.value)}
-        report = {**report, "success": False, "error": (  # strict: it says "reset"
-            f"{verdict.error}; no fill job was started" if verdict is not None and verdict.error
-            else report.get("error")
-            or "the document load timed out; no fill job was started (raise load_timeout)")}
+        timed = {
+            "state": state.value,
+            "retry": Retry.LARGER_TIMEOUT.value,
+            **await timeout_facts(session_manager, session, Retry.LARGER_TIMEOUT.value),
+        }
+        report = {
+            **report,
+            "success": False,
+            "error": (  # strict: it says "reset"
+                f"{verdict.error}; no fill job was started"
+                if verdict is not None and verdict.error
+                else report.get("error")
+                or "the document load timed out; no fill job was started (raise load_timeout)"
+            ),
+        }
         commands = []
     # a failed load says why: the report's own error, else its first failing command
-    load_error = None if report.get("success") else memory_error.with_unread(
-        report.get("error") or first_error_text(report.get("commands")) or "the text did not load",
-        unread)
+    load_error = (
+        None
+        if report.get("success")
+        else memory_error.with_unread(
+            report.get("error")
+            or first_error_text(report.get("commands"))
+            or "the text did not load",
+            unread,
+        )
+    )
     if not any(c.get("kind") == "sorry" for c in commands):
         session_manager.fill.forget_job(session.session_id)  # a GET never shows an older job
         return JSONResponse(
@@ -145,8 +191,12 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
             timeout_s=request.timeout_s,
             max_total_s=request.max_total_s,
             provers=request.provers or "",
-            try0_s=request.try0_s, nitpick_s=request.nitpick_s, isar=request.isar,
-            split=request.split, parallel=request.parallel, load_timeout=request.load_timeout,
+            try0_s=request.try0_s,
+            nitpick_s=request.nitpick_s,
+            isar=request.isar,
+            split=request.split,
+            parallel=request.parallel,
+            load_timeout=request.load_timeout,
             first_load_s=load_s,
         )
     except ValueError:
@@ -163,24 +213,25 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
 
 
 @router.get("/api/v1/sessions/{session_id}/fill_sorries")
-async def fill_status(
-    session: LeasedSession, session_manager: SessionManagerDep
-) -> Any:
+async def fill_status(session: LeasedSession, session_manager: SessionManagerDep) -> Any:
     """Current job state. Polling counts as activity so the idle sweep does not
     reap a session whose only traffic is the poll."""
     session.update_activity()
     body = session_manager.fill.fill_status(session.session_id)
     if body is None:  # top-level `error` like the 409/503 bodies
         return failure_response(
-            404, "no_fill_job", "no fill_sorries job on this session (none was started under "
-            "this lease, or the last POST found no sorry)", State.UNCHANGED, Retry.NEVER)
+            404,
+            "no_fill_job",
+            "no fill_sorries job on this session (none was started under "
+            "this lease, or the last POST found no sorry)",
+            State.UNCHANGED,
+            Retry.NEVER,
+        )
     return body
 
 
 @router.delete("/api/v1/sessions/{session_id}/fill_sorries")
-async def fill_cancel(
-    session: LeasedSession, session_manager: SessionManagerDep
-) -> Dict[str, Any]:
+async def fill_cancel(session: LeasedSession, session_manager: SessionManagerDep) -> Dict[str, Any]:
     """Cancel the session\'s job; answers once its last step has left the session, or says
     that it has not, when that step outlasted the wait. A session discarded meanwhile (its
     prover died) answers the 404 ``session_gone`` a GET answers now, with the job's record
@@ -188,14 +239,21 @@ async def fill_cancel(
     session: a release or a close by this lease, which waits for the end the DELETE runs, may
     forget the job meanwhile."""
     cancelled = await session_manager.fill.cancel_job(  # returns once free, its final load run
-        session.session_id, session, final=True, stopped_by=StoppedBy.CANCEL)
-    body: Optional[Dict[str, Any]] = session_manager.fill.fill_status(session.session_id)  # no await since
-    gone = await concurrency.run_in_threadpool(_gone, session_manager, session)  # the manager's lock
+        session.session_id, session, final=True, stopped_by=StoppedBy.CANCEL
+    )
+    body: Optional[Dict[str, Any]] = session_manager.fill.fill_status(
+        session.session_id
+    )  # no await since
+    gone = await concurrency.run_in_threadpool(
+        _gone, session_manager, session
+    )  # the manager's lock
     if gone is not None:
         raise _with_record(gone, body)
     answer = {"cancelled": cancelled, **(body or {"status": "none"})}
     if cancelled and op_lock(session).locked():  # the job's last step still runs
-        answer.update(state=State.UNKNOWN.value, retry=Retry.CHECK_STATE.value, note=STILL_RUNNING_NOTE)
+        answer.update(
+            state=State.UNKNOWN.value, retry=Retry.CHECK_STATE.value, note=STILL_RUNNING_NOTE
+        )
     return answer
 
 
@@ -206,8 +264,12 @@ def _with_record(gone: SessionNotFound, body: Optional[Dict[str, Any]]) -> Sessi
     if body is None or not isinstance(gone, SessionGone) or "fill_job" in gone.extra():
         return gone
     running = body.get("status") in ("queued", "running")  # not "after the job did"
-    record = fill_rows.ended_record(body, "its session ended while the job was being stopped" if running
-                                    else "its session ended after the job did")
+    record = fill_rows.ended_record(
+        body,
+        "its session ended while the job was being stopped"
+        if running
+        else "its session ended after the job did",
+    )
     return SessionGone(str(gone), {**gone.extra(), "fill_job": record})
 
 
@@ -223,6 +285,8 @@ def _gone(session_manager: Any, session: Any) -> Optional[SessionNotFound]:
     return None
 
 
-STILL_RUNNING_NOTE = ("the job is cancelled, but its last step still runs on this session and "
-                      "cannot be interrupted; until it ends, a call answers 409 session_busy: read "
-                      "the session's state once it is free")
+STILL_RUNNING_NOTE = (
+    "the job is cancelled, but its last step still runs on this session and "
+    "cannot be interrupted; until it ends, a call answers 409 session_busy: read "
+    "the session's state once it is free"
+)

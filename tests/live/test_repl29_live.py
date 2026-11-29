@@ -12,10 +12,18 @@ def test_sledgehammer_outcome_and_method(api: Api) -> None:
         s.enter("Sh_Outcome")
         s.command('lemma ok: "rev (rev xs) = (xs::nat list)"')
         found = s.sledgehammer(timeout_s=10).json()
-        print(f"\nfound: outcome={found.get('outcome')} method={found.get('method')!r} preplay={found.get('preplay')}")
+        print(
+            f"\nfound: outcome={found.get('outcome')} method={found.get('method')!r} preplay={found.get('preplay')}"
+        )
         assert found["success"] is True and found["outcome"] == "proved", found
-        assert found["method"] and "(" not in found["method"].split()[-1] or "timed out" not in found["method"]
-        assert not any(str(x).startswith(("outcome=", "method=", "preplay=")) for x in found["suggestions"])
+        assert (
+            found["method"]
+            and "(" not in found["method"].split()[-1]
+            or "timed out" not in found["method"]
+        )
+        assert not any(
+            str(x).startswith(("outcome=", "method=", "preplay=")) for x in found["suggestions"]
+        )
         assert s.command(found["method"]).get("success") is True  # pasteable
         s.command("oops")
         s.command('lemma no: "rev xs = (xs::nat list)"')

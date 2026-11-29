@@ -46,7 +46,9 @@ def test_the_default_theory_is_init_thy_filled_with_its_name_and_imports(pool_di
 
 def test_the_default_theory_is_ignored_like_the_wrappers():
     ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
-    assert "server/repl/thys/IsabelleREPL.thy" in ignored and "server/repl/thys/wrap_*.thy" in ignored
+    assert (
+        "server/repl/thys/IsabelleREPL.thy" in ignored and "server/repl/thys/wrap_*.thy" in ignored
+    )
 
 
 def test_init_thy_is_the_one_list_of_the_ml_files():
@@ -56,8 +58,11 @@ def test_init_thy_is_the_one_list_of_the_ml_files():
     assert paths[0] == "../src/ml/IPS_Strict.ML"
     assert all(f.is_file() and f.parent == ROOT / "server/repl/src/ml" for f in ml_files())
     assert len(set(paths)) == len(paths)
-    thys = sorted(p.name for p in (ROOT / "server/repl/thys").glob("*.thy")
-                  if not p.name.startswith("wrap_") and p.name != "IsabelleREPL.thy")
+    thys = sorted(
+        p.name
+        for p in (ROOT / "server/repl/thys").glob("*.thy")
+        if not p.name.startswith("wrap_") and p.name != "IsabelleREPL.thy"
+    )
     assert thys == ["init.thy"]  # no other theory lists ML files
 
 
@@ -139,8 +144,9 @@ def test_a_session_with_no_imports_starts_on_the_default_theory(pool_dir):
     assert gw.theories == [["$ISABELLE_REPL_HOME/thys/IsabelleREPL"]]
     assert session.loaded_theories == ["$ISABELLE_REPL_HOME/thys/IsabelleREPL"]
     assert session.wrapper_theory is None
-    assert (pool_dir / "IsabelleREPL.thy").read_text(encoding="utf-8") == ThyInit().generate_thy_file(
-        ["HOL.Main"], "IsabelleREPL")
+    assert (pool_dir / "IsabelleREPL.thy").read_text(
+        encoding="utf-8"
+    ) == ThyInit().generate_thy_file(["HOL.Main"], "IsabelleREPL")
     assert sm.thy_init is not None and sm.thy_init.created_files == set()
 
 

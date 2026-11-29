@@ -11,8 +11,7 @@ import time
 import uuid
 from collections import OrderedDict
 from pathlib import Path
-from typing import (Any, AsyncIterator, Awaitable, Callable, Dict, FrozenSet, List, Optional,
-                    Tuple)
+from typing import Any, AsyncIterator, Awaitable, Callable, Dict, FrozenSet, List, Optional, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.core.isabelle_env import child_env, isabelle_executable
@@ -41,7 +40,7 @@ logger = get_logger(__name__)
 # were `ML_val` inserts that could leak into a saved proof. Harmless no-ops in
 # jEdit, but `isabelle build` rejects them.
 # ---------------------------------------------------------------------------
-_MLVAL_RE = re.compile(r'^ML_val\b.*\n?', flags=re.MULTILINE)
+_MLVAL_RE = re.compile(r"^ML_val\b.*\n?", flags=re.MULTILINE)
 
 
 def _strip_mlval(text: str) -> str:
@@ -72,8 +71,9 @@ def build_env() -> Tuple[Dict[str, str], str]:
     return child_env({BUILD_MARK_KEY: mark}), mark
 
 
-async def kill_build_tree(proc: asyncio.subprocess.Process, mark: Optional[str] = None,
-                          reap_timeout: float = 30.0) -> None:
+async def kill_build_tree(
+    proc: asyncio.subprocess.Process, mark: Optional[str] = None, reap_timeout: float = 30.0
+) -> None:
     """SIGKILL the build's whole process group, then every process carrying its ``mark``
     (its Poly/ML process lives in a session of its own), then reap it with a bounded wait.
 
@@ -90,14 +90,17 @@ async def kill_build_tree(proc: asyncio.subprocess.Process, mark: Optional[str] 
     if mark:
         left = await asyncio.to_thread(process_tree.marked, BUILD_MARK_KEY, mark)
         if left:
-            logger.warning("isabelle build: ending %d process(es) outside its group: %s", len(left), left)
+            logger.warning(
+                "isabelle build: ending %d process(es) outside its group: %s", len(left), left
+            )
             await asyncio.to_thread(process_tree.kill_trees, left, grace=1.0)
     try:
         await asyncio.wait_for(proc.communicate(), timeout=reap_timeout)
     except asyncio.TimeoutError:
         logger.warning(
             "isabelle build pid=%s still holds its pipes %.0fs after SIGKILL; abandoning it",
-            proc.pid, reap_timeout,
+            proc.pid,
+            reap_timeout,
         )
 
 
@@ -144,20 +147,29 @@ async def global_theories(isabelle_bin: str) -> FrozenSet[str]:
         return _GLOBAL_THEORIES
     env, mark = build_env()
     proc = await asyncio.create_subprocess_exec(
-        isabelle_bin, Heap.GLOBAL_THEORIES_TOOL,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        env=env, start_new_session=True)
+        isabelle_bin,
+        Heap.GLOBAL_THEORIES_TOOL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        env=env,
+        start_new_session=True,
+    )
     try:
         out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=GLOBAL_THEORIES_TIMEOUT_S)
     except asyncio.TimeoutError:
         await kill_build_tree(proc, mark)
-        raise RuntimeError(f"isabelle {Heap.GLOBAL_THEORIES_TOOL} did not answer in "
-                           f"{GLOBAL_THEORIES_TIMEOUT_S:.0f} s") from None
-    names = frozenset(line.strip() for line in out_b.decode("utf-8", "replace").splitlines()
-                      if line.strip())
+        raise RuntimeError(
+            f"isabelle {Heap.GLOBAL_THEORIES_TOOL} did not answer in "
+            f"{GLOBAL_THEORIES_TIMEOUT_S:.0f} s"
+        ) from None
+    names = frozenset(
+        line.strip() for line in out_b.decode("utf-8", "replace").splitlines() if line.strip()
+    )
     if proc.returncode != 0 or not names:
-        raise RuntimeError(f"isabelle {Heap.GLOBAL_THEORIES_TOOL} failed (exit "
-                           f"{proc.returncode}): {err_b.decode('utf-8', 'replace')[-300:]}")
+        raise RuntimeError(
+            f"isabelle {Heap.GLOBAL_THEORIES_TOOL} failed (exit "
+            f"{proc.returncode}): {err_b.decode('utf-8', 'replace')[-300:]}"
+        )
     _GLOBAL_THEORIES = names
     return names
 
@@ -174,31 +186,36 @@ CACHE_SIZE = 1024
 
 _BUSY_WHY = {
     "lock": "the same text's build, sent before it, still ran (when that build succeeds, a "
-            "retry reads its result)",
+    "retry reads its result)",
     "slot": "every big-step build slot stayed in use",
     "start": "the waits and checks before the build used all of it",
     "memory": "the memory admission check (is there room for another build?) did not finish "
-              "in time",
+    "in time",
 }
 
 
 def _busy(why: str, timeout: float) -> BigStepBusy:
     if why == "memory":  # a memory answer: no wait advised
-        return BigStepBusy(f"this request's timeout ({timeout:.1f} s) ran out before its build "
-                           f"could start: {_BUSY_WHY[why]}; nothing was built. Whether a retry "
-                           "helps is unknown: GET /api/v1/memory shows the server's memory",
-                           memory=True)
-    return BigStepBusy(f"this request's timeout ({timeout:.1f} s) ran out before its build could "
-                       f"start: {_BUSY_WHY[why]}; nothing was built: retry later, or with a "
-                       "larger timeout")
+        return BigStepBusy(
+            f"this request's timeout ({timeout:.1f} s) ran out before its build "
+            f"could start: {_BUSY_WHY[why]}; nothing was built. Whether a retry "
+            "helps is unknown: GET /api/v1/memory shows the server's memory",
+            memory=True,
+        )
+    return BigStepBusy(
+        f"this request's timeout ({timeout:.1f} s) ran out before its build could "
+        f"start: {_BUSY_WHY[why]}; nothing was built: retry later, or with a "
+        "larger timeout"
+    )
 
 
 def setup_allowance(budget: float) -> float:
     """How long a request's waits may take before its build counts as cut short: the larger of
     ``Timeouts.BIGSTEP_SETUP_ALLOWANCE_S`` and ``BIGSTEP_SETUP_ALLOWANCE_FRACTION`` of its
     timeout."""
-    return max(Timeouts.BIGSTEP_SETUP_ALLOWANCE_S,
-               Timeouts.BIGSTEP_SETUP_ALLOWANCE_FRACTION * budget)
+    return max(
+        Timeouts.BIGSTEP_SETUP_ALLOWANCE_S, Timeouts.BIGSTEP_SETUP_ALLOWANCE_FRACTION * budget
+    )
 
 
 def _time_cut(ran: float, waited: float, budget: float) -> BigStepTimeCut:
@@ -213,11 +230,16 @@ def _time_cut(ran: float, waited: float, budget: float) -> BigStepTimeCut:
         f"{Timeouts.BIGSTEP_SETUP_ALLOWANCE_FRACTION:.0%} of the timeout): the build did "
         "not have its full time; nothing was verified and this is no verdict on the text; "
         "whether a retry helps is unknown (the waits come from other requests): the caller "
-        "decides", build_s=ran, waited_s=waited, timeout_s=budget)
+        "decides",
+        build_s=ran,
+        waited_s=waited,
+        timeout_s=budget,
+    )
 
 
-async def _wait_until(acquire: Callable[[], Awaitable[Any]], deadline: float, timeout: float,
-                      why: str) -> None:
+async def _wait_until(
+    acquire: Callable[[], Awaitable[Any]], deadline: float, timeout: float, why: str
+) -> None:
     """``acquire()`` within the request's ``deadline`` (``time.monotonic``), else ``BigStepBusy``:
     the waits count in a big-step request's timeout."""
     left = deadline - time.monotonic()
@@ -229,8 +251,9 @@ async def _wait_until(acquire: Callable[[], Awaitable[Any]], deadline: float, ti
         raise _busy(why, timeout) from None
 
 
-async def _admit_until(admit: Callable[[float], Awaitable[None]], deadline: float,
-                       timeout: float) -> None:
+async def _admit_until(
+    admit: Callable[[float], Awaitable[None]], deadline: float, timeout: float
+) -> None:
     """The memory admission check with what is left of the request's ``deadline``: ``admit``
     bounds its own waits by it (``build_admit(within=…)``) and raises ``asyncio.TimeoutError``
     past it, which answers ``BigStepBusy`` naming the check. Not ``wait_for(admit(), …)``: a
@@ -327,15 +350,21 @@ class BuildVerifier:
         except RuntimeError as exc:
             logger.error("big-step cannot read Isabelle's global theories: %s", exc)
             return BigStepExecuteResult(
-                success=False, execution_time=0.0, mode=build_mode(), theory_verified=False,
+                success=False,
+                execution_time=0.0,
+                mode=build_mode(),
+                theory_verified=False,
                 error=f"cannot check theory_name against Isabelle's global theories ({exc}); "
-                      "nothing was checked, so this is no verdict on the text: retry later",
-                error_kind="check_unavailable", retry="safe")
+                "nothing was checked, so this is no verdict on the text: retry later",
+                error_kind="check_unavailable",
+                retry="safe",
+            )
         if theory_name in reserved:
             raise TheoryNameRefused(
                 f"theory_name {theory_name!r} is the name of one of Isabelle's global theories: "
                 "the build would check the library's theory, not the submitted text; choose "
-                "another name")
+                "another name"
+            )
         parent_session = (field or "HOL").strip() or "HOL"
         # big-step reads no header: the cache key holds the text, and Isabelle's build refuses
         # a theory whose header names another theory than its file ("Bad theory name")
@@ -346,7 +375,8 @@ class BuildVerifier:
         # the field is in it as the parent session
         mode = "permissive" if Server.ALLOW_ML_COMMANDS else "strict"
         theory_hash = stable_theory_hash(
-            parent_session, f"{dependency_key}|{mode}|{theory_name}", theory_text)
+            parent_session, f"{dependency_key}|{mode}|{theory_name}", theory_text
+        )
 
         cached = self._cached(theory_hash)
         if cached is not None:
@@ -434,8 +464,11 @@ class BuildVerifier:
                 if normalise_for_isabelle is not None:
                     normalised = normalise_for_isabelle(normalised)
                     if normalised != theory_text:
-                        logger.info("unicode_normaliser: symbols were normalised (input=%d output=%d chars)",
-                                    len(theory_text), len(normalised))
+                        logger.info(
+                            "unicode_normaliser: symbols were normalised (input=%d output=%d chars)",
+                            len(theory_text),
+                            len(normalised),
+                        )
             except Exception:
                 logger.exception("unicode_normaliser failed — using raw theory text")
             thy_file = (temp_dir / f"{theory_name}.thy").resolve()
@@ -451,38 +484,54 @@ class BuildVerifier:
             # directory's theories as Isabelle's private Draft session on the field's image, in a
             # folder Isabelle deletes with the session's build database; every name is one
             # argument, and no ROOT is written
-            cmd = [self.isabelle_bin, Heap.PROCESS_THEORIES_TOOL, "-l", parent_session,
-                   "-D", str(temp_dir), theory_name, *extra]
+            cmd = [
+                self.isabelle_bin,
+                Heap.PROCESS_THEORIES_TOOL,
+                "-l",
+                parent_session,
+                "-D",
+                str(temp_dir),
+                theory_name,
+                *extra,
+            ]
 
             logger.info("running big-step build theory=%s logic=%s", theory_name, parent_session)
-            env, mark = build_env()       # no secret to expand through `$VAR`; marked
+            env, mark = build_env()  # no secret to expand through `$VAR`; marked
             oom_before = self._oom_count()  # the kill rule's count at the build's start
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env=env,
-                start_new_session=True,   # its own process group: see kill_build_tree
+                start_new_session=True,  # its own process group: see kill_build_tree
             )
             oom_ranking.mark_build(proc)  # 900, inherited by its JVM and Poly/ML
 
             try:
                 stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
             except asyncio.TimeoutError:
-                logger.warning("big-step build theory=%s timed out after %.0fs; killing its process "
-                               "group", theory_name, timeout)
+                logger.warning(
+                    "big-step build theory=%s timed out after %.0fs; killing its process group",
+                    theory_name,
+                    timeout,
+                )
                 ran = time.perf_counter() - start
                 await kill_build_tree(proc, mark)
                 waited = (budget or timeout) - timeout
                 if budget and waited > setup_allowance(budget):
                     raise _time_cut(ran, waited, budget)  # not its full time
-                spent = (f" (the request's timeout is {budget:.1f}s; {waited:.1f}s of it went "
-                         "before the build started, waiting for a build slot or the same "
-                         "text's earlier build)" if budget and waited >= 0.05 else "")
+                spent = (
+                    f" (the request's timeout is {budget:.1f}s; {waited:.1f}s of it went "
+                    "before the build started, waiting for a build slot or the same "
+                    "text's earlier build)"
+                    if budget and waited >= 0.05
+                    else ""
+                )
                 return BigStepExecuteResult(
                     success=False,
                     error=f"isabelle build timed out after {timeout:.1f}s{spent}; nothing was "
-                          "verified: retry with a larger timeout", retry="larger_timeout",
+                    "verified: retry with a larger timeout",
+                    retry="larger_timeout",
                     execution_time=time.perf_counter() - start,
                     mode=build_mode(),
                     theory_verified=False,
@@ -496,25 +545,46 @@ class BuildVerifier:
             oom_after = None if ok else self._oom_count()
             kill = None if ok else build_kill(proc.returncode, oom_before, oom_after)
             if kill is not None:
-                logger.warning("big-step build theory=%s was killed by signal 9 (exit %s); the "
-                               "OOM-kill count %s at its start, %s at its end", theory_name,
-                               proc.returncode, oom_before, oom_after)
+                logger.warning(
+                    "big-step build theory=%s was killed by signal 9 (exit %s); the "
+                    "OOM-kill count %s at its start, %s at its end",
+                    theory_name,
+                    proc.returncode,
+                    oom_before,
+                    oom_after,
+                )
             if kill is not None and not kill.memory:  # no verdict, and no memory error either
-                raise BuildKilled(f"a big-step build did not finish: {kill.text}; nothing was "
-                                  "verified or kept, and this is no verdict on the text. Whether "
-                                  "a retry helps is unknown: the caller decides")
+                raise BuildKilled(
+                    f"a big-step build did not finish: {kill.text}; nothing was "
+                    "verified or kept, and this is no verdict on the text. Whether "
+                    "a retry helps is unknown: the caller decides"
+                )
             if kill is not None:  # no verdict on the text: the route's memory 503
                 return BigStepExecuteResult(
-                    success=False, output=(stdout[-4000:] or None), error=kill.text,
-                    error_kind=ERROR_KIND_MEMORY, execution_time=time.perf_counter() - start,
-                    mode=build_mode(), theory_verified=False)
-            checked = None if ok else strict_check.check_error(
-                stdout + "\n" + stderr, extra[0] if extra else "", theory_name)
+                    success=False,
+                    output=(stdout[-4000:] or None),
+                    error=kill.text,
+                    error_kind=ERROR_KIND_MEMORY,
+                    execution_time=time.perf_counter() - start,
+                    mode=build_mode(),
+                    theory_verified=False,
+                )
+            checked = (
+                None
+                if ok
+                else strict_check.check_error(
+                    stdout + "\n" + stderr, extra[0] if extra else "", theory_name
+                )
+            )
             return BigStepExecuteResult(
                 success=ok,
                 output=(stdout[-4000:] or None),
-                error=None if ok else (
-                    checked or stderr[-4000:] or stdout[-4000:]
+                error=None
+                if ok
+                else (
+                    checked
+                    or stderr[-4000:]
+                    or stdout[-4000:]
                     or f"isabelle build failed with exit code {proc.returncode}"
                 ),
                 execution_time=time.perf_counter() - start,

@@ -25,7 +25,8 @@ ROW = {
     "method": "by simp",
     "reason": None,
     "per_subgoal": [{"i": 1, "outcome": "proved", "method": "by simp", "ms": 900}],
-    "tried": True, "cut_by": None,  # C3 (fifth fix round)
+    "tried": True,
+    "cut_by": None,  # C3 (fifth fix round)
 }
 UNSOLVED = {**ROW, "index": 5, "line": 3, "outcome": "none", "method": None}
 
@@ -107,9 +108,7 @@ class FillFakeClient(FakeClient):
 
 
 def _http_error(status, body):
-    resp = httpx.Response(
-        status, json=body, request=httpx.Request("POST", "http://test/fill")
-    )
+    resp = httpx.Response(status, json=body, request=httpx.Request("POST", "http://test/fill"))
     return httpx.HTTPStatusError(str(status), request=resp.request, response=resp)
 
 
@@ -129,9 +128,7 @@ def _app(tmp_path, monkeypatch):
     fake = FillFakeClient()
     lsp_server.pool._client = fake  # pylint: disable=protected-access
     f = tmp_path / "Fill.thy"
-    f.write_text(
-        "theory Fill imports Main begin\nlemma a: True sorry\nlemma b: False sorry\nend\n"
-    )
+    f.write_text("theory Fill imports Main begin\nlemma a: True sorry\nlemma b: False sorry\nend\n")
     app = types.SimpleNamespace(
         isabelle_open=lsp_app.isabelle_open,
         isabelle_fill_sorries=fill_tools.isabelle_fill_sorries,
@@ -150,14 +147,10 @@ def test_submit_poll_and_return_patched_text(tmp_path, monkeypatch):
     fake.statuses = [_body("running"), _body("running"), _body("done")]
     out = _call(app.isabelle_fill_sorries(file_path=path, timeout_s=20))
     assert fake.submits[0]["mode"] == "document" and fake.submits[0]["timeout_s"] == 20
-    assert fake.submits[0]["text"].startswith(
-        "theory Fill"
-    )  # the file's text, synced first
+    assert fake.submits[0]["text"].startswith("theory Fill")  # the file's text, synced first
     assert out["status"] == "done" and out["continuing"] is False
     assert out["filled"] == 1 and out["n"] == 2 and "patched_text" in out
-    assert [r["line"] for r in out["results"]] == [2, 3] and "index" not in out[
-        "results"
-    ][0]
+    assert [r["line"] for r in out["results"]] == [2, 3] and "index" not in out["results"][0]
     assert any("isabelle_diagnostic_messages" in a for a in out["advice"])
     assert any("[3]" in a for a in out["advice"])  # the unsolved line is named
     assert fake.status_calls == 3
@@ -177,9 +170,7 @@ def test_parked_job_is_explained(tmp_path, monkeypatch):
     app, fake, path = _app(tmp_path, monkeypatch)
     fake.statuses = [_body("running", parked=True, parked_reason="critical")]
     out = _call(app.isabelle_fill_sorries(file_path=path, patience_s=0.03))
-    assert out["parked"] is True and any(
-        "parked" in a and "critical" in a for a in out["advice"]
-    )
+    assert out["parked"] is True and any("parked" in a and "critical" in a for a in out["advice"])
 
 
 def test_status_and_cancel_tools(tmp_path, monkeypatch):
@@ -192,14 +183,8 @@ def test_status_and_cancel_tools(tmp_path, monkeypatch):
     st = _call(app.isabelle_fill_status(file_path=path))
     assert st["continuing"] is False and st["filled"] == 1
     cn = _call(app.isabelle_fill_cancel(file_path=path))
-    assert (
-        cn["cancelled"] is True
-        and cn["status"] == "cancelled"
-        and cn["continuing"] is False
-    )
-    assert cn["results"][1]["outcome"] == "skipped" and fake.cancelled == [
-        fake.acquired and "s1"
-    ]
+    assert cn["cancelled"] is True and cn["status"] == "cancelled" and cn["continuing"] is False
+    assert cn["results"][1]["outcome"] == "skipped" and fake.cancelled == [fake.acquired and "s1"]
 
 
 def test_no_fill_job_404_does_not_rebind(tmp_path, monkeypatch):
@@ -214,13 +199,9 @@ def test_no_fill_job_404_does_not_rebind(tmp_path, monkeypatch):
 
 def test_fill_in_flight_409(tmp_path, monkeypatch):
     app, fake, path = _app(tmp_path, monkeypatch)
-    fake.submit_error = _http_error(
-        409, {"error": "fill_in_flight", "detail": "running"}
-    )
+    fake.submit_error = _http_error(409, {"error": "fill_in_flight", "detail": "running"})
     out = _call(app.isabelle_fill_sorries(file_path=path))
-    assert (
-        out["error"] == "fill_in_flight" and "isabelle_fill_status" in out["advice"][0]
-    )
+    assert out["error"] == "fill_in_flight" and "isabelle_fill_status" in out["advice"][0]
 
 
 def test_memory_503_translated_by_the_guard(tmp_path, monkeypatch):
@@ -272,9 +253,7 @@ def test_polls_touch_the_registry(tmp_path, monkeypatch):
     assert entry.last_used_at > before
 
 
-def test_status_and_cancel_on_an_unopened_file_never_open_a_session(
-    tmp_path, monkeypatch
-):
+def test_status_and_cancel_on_an_unopened_file_never_open_a_session(tmp_path, monkeypatch):
     """Review aa96c6d S1: after an MCP restart / on a mistyped path the status
     and cancel tools answer no_fill_job without acquiring a session."""
     app, fake, path = _app(tmp_path, monkeypatch)
@@ -296,13 +275,13 @@ def test_advice_names_the_parked_budget_exhaustion():
                 **UNSOLVED,
                 "outcome": "skipped",
                 "reason": "max_total_s while parked (critical)",
-                "tried": False, "cut_by": "max_total_s",  # the fields the LSP reads (C3)
+                "tried": False,
+                "cut_by": "max_total_s",  # the fields the LSP reads (C3)
             },
         ),
     )
     out = shape(body, continuing=False)
     assert out["continuing"] is False
     assert any(
-        "max_total_s" in a and "parked (critical)" in a and "[3]" in a
-        for a in out["advice"]
+        "max_total_s" in a and "parked (critical)" in a and "[3]" in a for a in out["advice"]
     )

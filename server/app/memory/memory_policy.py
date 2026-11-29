@@ -101,7 +101,9 @@ class MemoryPolicy:
             self.oom_kills_seen = now
         return prev is not None and now is not None and now > prev
 
-    def admission_facts(self, snapshot: MemorySnapshot, field: Optional[str] = None) -> Dict[str, Any]:
+    def admission_facts(
+        self, snapshot: MemorySnapshot, field: Optional[str] = None
+    ) -> Dict[str, Any]:
         """Whether a new session would be admitted now, for the default field and ``field`` if
         asked, and whether a build would: ``admit`` and ``reason`` (``pool_full``, ``host_floor``
         or ``memory``; None when admitted), read from this reading alone, closing nothing
@@ -114,7 +116,10 @@ class MemoryPolicy:
         return {
             "enforced": on,
             "sessions": {f: {"admit": reason is None, "reason": reason} for f in fields},
-            "build": {"admit": build_ok, "reason": None if build_ok else memory_plan.REFUSED_MEMORY},
+            "build": {
+                "admit": build_ok,
+                "reason": None if build_ok else memory_plan.REFUSED_MEMORY,
+            },
         }
 
     def admits_build(self, snapshot: MemorySnapshot) -> bool:
@@ -130,11 +135,13 @@ class MemoryPolicy:
         every = [s for _sid, s in self.host.pool_snapshot()]
         for session in every:
             if mid_operation(session):  # a reset may be replacing its prover: its request reads
-                continue                # the new prover's pid and heap after the operation
+                continue  # the new prover's pid and heap after the operation
             try:
                 refresh_memory(session, now)
             except Exception:  # pylint: disable=broad-exception-caught  # never fails the sweep
-                logger.exception("memory read failed session_id=%s", getattr(session, "session_id", "?"))
+                logger.exception(
+                    "memory read failed session_id=%s", getattr(session, "session_id", "?")
+                )
         pairs = [(sid, s) for sid, s in self.host.pool_snapshot() if s.prover.ml_pid]
         scanned = {sid: s.prover.ml_pid for sid, s in pairs}  # the pids the scan looks at
         tree = rss_tree(set(scanned.values()))
@@ -186,7 +193,9 @@ class MemoryPolicy:
         }
 
     def memory_facts(
-        self, snapshot: Optional[MemorySnapshot] = None, include_sessions: bool = True,
+        self,
+        snapshot: Optional[MemorySnapshot] = None,
+        include_sessions: bool = True,
         field: Optional[str] = None,
     ) -> Dict[str, Any]:
         """The structured facts behind a memory 503 and ``GET /api/v1/memory``:
@@ -222,9 +231,7 @@ class MemoryPolicy:
                 [r for r in rows if not r["leased"] and not r["in_use"]],
                 Memory.FACTS_LIST_CAP,
             )
-            leased, le_cut = _capped(
-                [r for r in rows if r["leased"]], Memory.FACTS_LIST_CAP
-            )
+            leased, le_cut = _capped([r for r in rows if r["leased"]], Memory.FACTS_LIST_CAP)
             facts.update(
                 evictable=evictable,
                 evictable_truncated=ev_cut,
@@ -252,9 +259,7 @@ class MemoryPolicy:
             facts=facts,
         )
 
-    def log_capacity_warnings(
-        self, snapshot: Optional[MemorySnapshot] = None
-    ) -> List[str]:
+    def log_capacity_warnings(self, snapshot: Optional[MemorySnapshot] = None) -> List[str]:
         """Log (and return) configuration warnings against the memory limit.
 
         Checked once at startup: an ML heap cap that lets two processes exceed the
@@ -322,7 +327,8 @@ class MemoryPolicy:
         thread serves the next check while an abandoned one still reads."""
         if self._admission_pool is None:
             self._admission_pool = concurrent.futures.ThreadPoolExecutor(
-                max_workers=2, thread_name_prefix="ips-build-admit")
+                max_workers=2, thread_name_prefix="ips-build-admit"
+            )
         return self._admission_pool
 
     async def build_admit(self, kind: str, within: Optional[float] = None) -> None:
@@ -352,8 +358,13 @@ class MemoryPolicy:
 
         await bounded(held[1].acquire())
         try:  # the request's log context goes with the check, as asyncio.to_thread did
-            await bounded(loop.run_in_executor(self._admission_executor(),
-                                               contextvars.copy_context().run,
-                                               self.require_memory_for_build, kind))
+            await bounded(
+                loop.run_in_executor(
+                    self._admission_executor(),
+                    contextvars.copy_context().run,
+                    self.require_memory_for_build,
+                    kind,
+                )
+            )
         finally:
             held[1].release()

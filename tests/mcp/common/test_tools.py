@@ -8,6 +8,7 @@ and enforces DESIGN_CHOICES 2.8: every tool description is part of the agent's
 system prompt, so none may be empty. Skips when the `mcp` package is absent
 (host env); runs in the container.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -84,7 +85,9 @@ def test_lsp_server_lists_its_tools():
 @pytest.mark.parametrize("server", [stepwise_app.mcp, lsp_app.mcp], ids=["stepwise", "lsp"])
 def test_every_tool_has_a_description_and_schema(server):
     for t in _tools(server):
-        assert (t.description or "").strip(), f"{t.name}: empty description (2.8: docstrings are the prompt)"
+        assert (t.description or "").strip(), (
+            f"{t.name}: empty description (2.8: docstrings are the prompt)"
+        )
         assert isinstance(t.inputSchema, dict) and t.inputSchema.get("type") == "object", t.name
 
 

@@ -15,10 +15,12 @@ STAGE_TRY0 = "try0"
 STAGE_HAMMER = "sledgehammer"
 STAGE_ISAR = "isar"
 STAGE_SPLIT = "split"
-OUTCOME_FALSE = "false"           # nitpick found a genuine counterexample
-OUTCOME_SPLIT = "split"           # replaced by a split skeleton with some leaves proved
+OUTCOME_FALSE = "false"  # nitpick found a genuine counterexample
+OUTCOME_SPLIT = "split"  # replaced by a split skeleton with some leaves proved
 
-DEADLINE = "max_total_s ran out"  # why work was not tried: the job's budget (the LSP keys on the word)
+DEADLINE = (
+    "max_total_s ran out"  # why work was not tried: the job's budget (the LSP keys on the word)
+)
 
 SPLIT_SHAPES = ("conj", "all", "imp", "iff", "ball")
 SPLIT_INTRO = "apply (intro conjI impI allI ballI iffI)"
@@ -55,8 +57,11 @@ def skeleton_spans(job: Any, bad: List[int]) -> Dict[int, Tuple[int, int]]:
     lines are the ones after the split ``sorry``'s own line, up to its ``done``: the text's own
     ``subgoal sorry`` on that line (one-line apply style) is not a leaf."""
     splits = {r.target.index for r in job.results if r.stage == STAGE_SPLIT}
-    reps = {r.target.index: r.replacement for r in job.results
-            if r.replacement and r.target.index in splits}  # only the skeletons are in that text
+    reps = {
+        r.target.index: r.replacement
+        for r in job.results
+        if r.replacement and r.target.index in splits
+    }  # only the skeletons are in that text
     spans: Dict[int, Tuple[int, int]] = {}
     shift = 0
     for t in sorted(job.targets, key=lambda x: (x.line, x.col)):
@@ -93,8 +98,9 @@ def leaf_methods_by_split(
     return out
 
 
-def group_leaves(split_results: List[Any], leaf_results: List[Any],
-                 spans: Dict[int, Tuple[int, int]]) -> Dict[int, List[Any]]:
+def group_leaves(
+    split_results: List[Any], leaf_results: List[Any], spans: Dict[int, Tuple[int, int]]
+) -> Dict[int, List[Any]]:
     """Each split target's own leaf results, by line (``spans``), in leaf order, at most K."""
     out: Dict[int, List[Any]] = {}
     for sr in split_results:
@@ -117,7 +123,9 @@ def mark_split(result: Any) -> bool:
     return True
 
 
-def finish_split(result: Any, leaf_methods: List[Optional[str]], first_fail_reason: Optional[str]) -> None:
+def finish_split(
+    result: Any, leaf_methods: List[Optional[str]], first_fail_reason: Optional[str]
+) -> None:
     """Close out a split target once its leaves were attacked: keep the
     skeleton when at least one leaf was proved (the model gets a finer
     skeleton and a verdict per leaf), revert to the single sorry otherwise."""
@@ -144,8 +152,13 @@ def unsplit(result: Any, why: str = DEADLINE, by: Optional[Enum] = CheckCause.MA
     result.reason = f"{hammer}; {why} before its split leaves were tried"
 
 
-def close_split(result: Any, leaves: List[Any], methods: List[Optional[str]],
-                why: Optional[str], by: Optional[Enum] = None) -> None:
+def close_split(
+    result: Any,
+    leaves: List[Any],
+    methods: List[Optional[str]],
+    why: Optional[str],
+    by: Optional[Enum] = None,
+) -> None:
     """Close a split row once its pass has ended, or was cut (``why``: the budget, a cancel, the
     job's error; ``by``, its ``fill_ends`` word: the row's and its untried leaves' ``cut_by``).
     No leaf tried: back to the hammer's verdict (``unsplit``). Else the skeleton is kept with its
@@ -166,15 +179,18 @@ def close_split(result: Any, leaves: List[Any], methods: List[Optional[str]],
         return
     finish_split(result, methods, None)
     k, n, proved = result.split_k, len(untried), result.split_proved
-    result.reason = (f"split into {k} leaves, {proved} proved; {n} not tried ({why})" if proved
-                     else f"split into {k} leaves: {len(leaves) - n} tried, none proved; "
-                          f"{n} not tried ({why})")
+    result.reason = (
+        f"split into {k} leaves, {proved} proved; {n} not tried ({why})"
+        if proved
+        else f"split into {k} leaves: {len(leaves) - n} tried, none proved; {n} not tried ({why})"
+    )
 
 
 def tried(leaf: Any) -> bool:
     """A leaf a step answered, also one whose answer came after a cancel (``late_step``)."""
     return leaf.outcome != OUTCOME_SKIPPED or any(
-        st.outcome != OUTCOME_SKIPPED for st in getattr(leaf, "per_subgoal", []))
+        st.outcome != OUTCOME_SKIPPED for st in getattr(leaf, "per_subgoal", [])
+    )
 
 
 def methods_of(result: Any, leaves: List[Any]) -> List[Optional[str]]:

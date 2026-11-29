@@ -44,10 +44,13 @@ S3F_CHEATS: Dict[str, str] = {
     "escaped_spelling": 'lemma f: "False" using [["quick\\095and\\095dirty"]] sorry',
     "qualified_spelling": 'lemma f: "False" using [[Pure.quick_and_dirty]] sorry',
     "proof_abbreviation": 'lemma f: "False" using [[quick_and_dirty]] \\<proof>',
-    "code_pred_skip_proof": ('inductive od :: "nat \\<Rightarrow> bool" where "od (Suc 0)"\n'
-                             'code_pred [skip_proof] od .\nlemma uses: "od (Suc 0)" by (rule od.intros)'),
-    "inductify": ('fun f :: "nat \\<Rightarrow> bool" where "f 0 = True"\n'
-                  'code_pred [inductify] f .'),
+    "code_pred_skip_proof": (
+        'inductive od :: "nat \\<Rightarrow> bool" where "od (Suc 0)"\n'
+        'code_pred [skip_proof] od .\nlemma uses: "od (Suc 0)" by (rule od.intros)'
+    ),
+    "inductify": (
+        'fun f :: "nat \\<Rightarrow> bool" where "f 0 = True"\ncode_pred [inductify] f .'
+    ),
     "eval": 'lemma e: "(2::nat) + 2 = 4" by eval',
     "normalization": 'lemma n: "(2::nat) + 2 = 4" by normalization',
     "smt_oracle": 'lemma s: "(x::int) + 1 > x" using [[smt_oracle]] by simp',
@@ -65,8 +68,9 @@ EXTRA_HONEST: Dict[str, str] = {
     "arith": 'lemma a: "(2::nat) + 2 = 4" by simp',
     "lists": 'lemma r: "rev (rev xs) = xs" by simp',
     "isar": ('lemma i: "(n::nat) + 0 = n"\nproof -\n  show ?thesis by simp\nqed'),
-    "induction": ('lemma sum_twice: "(\\<Sum>i\\<le>(n::nat). i) * 2 = n * (n + 1)"\n'
-                  '  by (induct n) auto'),
+    "induction": (
+        'lemma sum_twice: "(\\<Sum>i\\<le>(n::nat). i) * 2 = n * (n + 1)"\n  by (induct n) auto'
+    ),
 }
 
 FAILING: Dict[str, str] = {

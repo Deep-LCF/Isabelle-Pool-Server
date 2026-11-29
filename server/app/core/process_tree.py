@@ -13,6 +13,7 @@ alike; the records only Linux keeps (a process's start time, its dying state, it
 are ``procfs``'s. The walks share one scan of the table (``scan``): psutil's own walk reads the
 whole table on every call, and the sweep and the solvers' sampler walk every prover's subtree.
 """
+
 from __future__ import annotations
 
 import os
@@ -84,8 +85,9 @@ def children_map(procs: Optional[Dict[int, Tuple[int, str]]] = None) -> Dict[int
     return result
 
 
-def descendants(pid: int, children: Optional[Dict[int, List[int]]] = None,
-                exclude: Iterable[int] = ()) -> List[int]:
+def descendants(
+    pid: int, children: Optional[Dict[int, List[int]]] = None, exclude: Iterable[int] = ()
+) -> List[int]:
     """All descendants of ``pid`` (not ``pid`` itself), parents before children; the subtrees
     rooted at ``exclude`` are left out."""
     children = children_map() if children is None else children
@@ -120,8 +122,12 @@ def marked(key: str, value: str) -> List[int]:
     out: List[int] = []
     for proc in psutil.process_iter(["environ", "status"]):
         env = proc.info.get("environ")
-        if (proc.pid != me and isinstance(env, dict) and env.get(key) == value
-                and proc.info.get("status") not in _ENDED):
+        if (
+            proc.pid != me
+            and isinstance(env, dict)
+            and env.get(key) == value
+            and proc.info.get("status") not in _ENDED
+        ):
             out.append(proc.pid)
     return out
 
@@ -158,8 +164,12 @@ def tree_root(pid: int) -> int:
     ``bash_process`` started with ``setsid``: ending the tree from there ends
     the whole prover group."""
     pgid = pgid_of(pid)
-    if (pgid is not None and pgid != pid and pgid not in _protected_groups
-            and pgid in ancestors(pid)):
+    if (
+        pgid is not None
+        and pgid != pid
+        and pgid not in _protected_groups
+        and pgid in ancestors(pid)
+    ):
         return pgid
     return pid
 

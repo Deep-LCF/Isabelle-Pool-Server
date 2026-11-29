@@ -19,8 +19,11 @@ def test_a_killed_prover_ends_a_long_step_at_once(api: Api, poly_guard: Set[int]
 
         def long_step():
             t0 = time.monotonic()
-            r = s.post("commands", {"command": 'lemma loop: "(a::nat) = b"\n  by (rule trans)+',
-                                    "timeout": 60}, timeout=200)
+            r = s.post(
+                "commands",
+                {"command": 'lemma loop: "(a::nat) = b"\n  by (rule trans)+', "timeout": 60},
+                timeout=200,
+            )
             res.update(r=r, secs=time.monotonic() - t0)
 
         th = threading.Thread(target=long_step)

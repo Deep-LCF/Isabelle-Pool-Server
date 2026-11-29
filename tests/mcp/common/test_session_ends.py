@@ -22,7 +22,15 @@ import httpx
 import pytest
 from tests.mcp.common.test_connections import DocFake, _until
 from tests.mcp.lsp.test_lsp_connections import _clear, _thy
-from tests.mcp.common.test_stdio_end import CHILD, _child_env, _Ctx, _log_rows, _raw_session_then_sigterm, _sdk_session_then_end, _Sess
+from tests.mcp.common.test_stdio_end import (
+    CHILD,
+    _child_env,
+    _Ctx,
+    _log_rows,
+    _raw_session_then_sigterm,
+    _sdk_session_then_end,
+    _Sess,
+)
 
 pytest.importorskip("mcp")
 needs_posix = pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
@@ -32,19 +40,22 @@ def _call(coro):
     return json.loads(asyncio.run(coro))
 
 
-def _err(status: int, body: dict, method: str = "PUT", sid: str = "x",
-         route: str = "document") -> httpx.HTTPStatusError:
+def _err(
+    status: int, body: dict, method: str = "PUT", sid: str = "x", route: str = "document"
+) -> httpx.HTTPStatusError:
     """The server's answer to a request on session ``sid`` (as the client sends it: the guard
     reads which session an answer is about from it, re-audit MCP5-1)."""
     req = httpx.Request(method, f"http://t/api/v1/sessions/{sid}/{route}")
-    return httpx.HTTPStatusError(str(status), request=req,
-                                 response=httpx.Response(status, json=body, request=req))
+    return httpx.HTTPStatusError(
+        str(status), request=req, response=httpx.Response(status, json=body, request=req)
+    )
 
 
 @pytest.fixture(name="doc")
 def _doc():
     """The LSP process's own pool with a DocFake; emptied again after the test."""
     from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp_server.pool, DocFake()
     saved = pool._client  # pylint: disable=protected-access
     pool._client = fake  # pylint: disable=protected-access
@@ -64,9 +75,13 @@ async def _sdk_calls_then_end(calls, tmp_path, busy_s: float = 0.0, busy_ids: st
         StdioServerParameters,
         stdio_client,
     )
+
     log, err = tmp_path / "child.log", tmp_path / "child.err"
-    params = StdioServerParameters(command=sys.executable, env=_child_env(),
-                                   args=[CHILD, "lsp", str(log), str(busy_s), busy_ids])
+    params = StdioServerParameters(
+        command=sys.executable,
+        env=_child_env(),
+        args=[CHILD, "lsp", str(log), str(busy_s), busy_ids],
+    )
     with open(err, "w", encoding="utf-8") as errlog:
         async with stdio_client(params, errlog=errlog) as (read, write):
             async with ClientSession(read, write) as session:
@@ -88,10 +103,15 @@ def test_e1_a_stdio_end_closes_the_warm_scratch_sessions(tmp_path):
     released and the scratch session is closed before the process ends (it used to stay leased
     until the server's lease reaper, 7200 s)."""
     thy = _thy(tmp_path, "T")
-    rows, err = asyncio.run(_sdk_calls_then_end([
-        ("isabelle_open", {"file_path": thy}),
-        ("isabelle_run_code", {"chunk": "lemma x: True by simp"}),
-    ], tmp_path))
+    rows, err = asyncio.run(
+        _sdk_calls_then_end(
+            [
+                ("isabelle_open", {"file_path": thy}),
+                ("isabelle_run_code", {"chunk": "lemma x: True by simp"}),
+            ],
+            tmp_path,
+        )
+    )
     print("E1 stdio end:", rows)
     scratch = _scratch_ids(rows)
     assert scratch, rows
@@ -104,8 +124,11 @@ def test_e1_a_stdio_end_closes_the_warm_scratch_sessions(tmp_path):
 def test_e1_a_sigterm_with_stdin_open_closes_the_warm_scratch_sessions(tmp_path):
     """A client that stops the MCP with SIGTERM alone (memscale's): the scratch session that
     isabelle_run_code left warm is closed before the process ends."""
-    rows, err, code = asyncio.run(_raw_session_then_sigterm(
-        "lsp", "isabelle_run_code", {"chunk": "lemma x: True by simp"}, tmp_path))
+    rows, err, code = asyncio.run(
+        _raw_session_then_sigterm(
+            "lsp", "isabelle_run_code", {"chunk": "lemma x: True by simp"}, tmp_path
+        )
+    )
     print("E1 SIGTERM scratch:", rows, code)
     scratch = _scratch_ids(rows)
     assert scratch and f"close {scratch[0]}: ok" in rows, err[-2000:]
@@ -118,10 +141,17 @@ def test_e1_a_busy_file_does_not_hold_back_the_scratch_close_at_a_stdio_end(tmp_
     again; the warm scratch session is closed meanwhile, within the grace, not after the file's
     close loop (which the process does not outlive)."""
     thy = _thy(tmp_path, "T")
-    rows, err = asyncio.run(_sdk_calls_then_end([
-        ("isabelle_open", {"file_path": thy}),
-        ("isabelle_run_code", {"chunk": "lemma x: True by simp"}),
-    ], tmp_path, busy_s=30.0, busy_ids="s1"))
+    rows, err = asyncio.run(
+        _sdk_calls_then_end(
+            [
+                ("isabelle_open", {"file_path": thy}),
+                ("isabelle_run_code", {"chunk": "lemma x: True by simp"}),
+            ],
+            tmp_path,
+            busy_s=30.0,
+            busy_ids="s1",
+        )
+    )
     print("E1 busy file + scratch:", rows)
     scratch = _scratch_ids(rows)
     assert "release s1: 409 session_busy" in rows and "close s1: ok" not in rows
@@ -135,8 +165,9 @@ def test_e1_a_close_accepted_in_the_sigterm_window(tmp_path):
     Fails when the SIGTERM does not wait for the end release (E1-f), when the end release is not
     registered for it (E1-g), or with no budget (E1-h)."""
     thy = _thy(tmp_path, "T")
-    rows, err = asyncio.run(_sdk_session_then_end("lsp", 2.7, "isabelle_open",
-                                                  {"file_path": thy}, tmp_path))
+    rows, err = asyncio.run(
+        _sdk_session_then_end("lsp", 2.7, "isabelle_open", {"file_path": thy}, tmp_path)
+    )
     print("E1 SIGTERM window:", rows)
     assert "release s1: 409 session_busy" in rows
     assert "close s1: ok" in rows, err[-1500:]
@@ -157,6 +188,7 @@ def test_e1_a_slow_release_does_not_hold_back_the_others(tmp_path, doc):
     first file's release is slow. The second file is released at once (it used to wait behind
     the first, past the stdio grace)."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, _ = doc
     fake = _SlowFirst()
     pool._client = fake  # pylint: disable=protected-access
@@ -193,8 +225,17 @@ class _ScratchFake(DocFake):
         self.close_calls.append(session_id)
         if session_id in self.busy and self.refusals > 0:
             self.refusals -= 1
-            raise _err(409, {"error": "session_busy", "detail": "busy", "state": "unchanged",
-                             "retry": "after_seconds", "retry_after_s": 5}, "DELETE")
+            raise _err(
+                409,
+                {
+                    "error": "session_busy",
+                    "detail": "busy",
+                    "state": "unchanged",
+                    "retry": "after_seconds",
+                    "retry_after_s": 5,
+                },
+                "DELETE",
+            )
         return await super().close_session(session_id, lease_id)
 
 
@@ -235,6 +276,7 @@ def test_e1_a_stdio_run_end_releases_the_shared_pool_with_the_connections_at_onc
     file whose close is offered again and again) does not hold back the shared release; under
     a streamable-HTTP run (no process end set) the shared release does not run."""
     from mcp_servers.common import connections as cn  # pylint: disable=import-outside-toplevel
+
     done: list = []
 
     class _Server:  # the low-level server's run: one MCP session that notes its connection
@@ -266,6 +308,7 @@ def test_e1_end_all_releases_every_connection_and_the_shared_pool_at_once():
     """``Connections.end_all`` (a SIGTERM under stdio): every connection's release and the
     process's shared release run together; a slow one holds back none of the others."""
     from mcp_servers.common.connections import Connections  # pylint: disable=import-outside-toplevel
+
     done: list = []
 
     async def release(conn):
@@ -299,16 +342,34 @@ def test_e1_end_all_releases_every_connection_and_the_shared_pool_at_once():
 # after Poly/ML's out-of-store line answers 503 memory_pressure, state discarded, retry unknown
 # (owner Q4 (a)), memory_scope prover_cap; a fill POST whose load ran when a suspension began
 # answers 503 memory_pressure, state kept (A5).
-DIED = {"error": "memory_pressure", "state": "discarded", "retry": "unknown",
-        "detail": "a document load ran out of memory: Run out of store - interrupting threads; "
-                  "the prover died and the session was discarded; this is no verdict on the text",
-        "memory_state": "ok", "memory_scope": "prover_cap", "heap_mb": 1900.0, "rss_mb": 2300.0,
-        "probe_age_s": 4.0, "check": "/api/v1/memory",
-        "memory": {"used_mb": 6000.0, "limit_mb": 14336.0}, "evictable": [], "leased": []}
-KEPT = {"error": "memory_pressure", "state": "kept", "retry": "unknown",
-        "detail": "the text stays loaded; nothing more ran",
-        "memory_state": "critical", "memory_scope": "container", "check": "/api/v1/memory",
-        "memory": {}, "evictable": [], "leased": []}
+DIED = {
+    "error": "memory_pressure",
+    "state": "discarded",
+    "retry": "unknown",
+    "detail": "a document load ran out of memory: Run out of store - interrupting threads; "
+    "the prover died and the session was discarded; this is no verdict on the text",
+    "memory_state": "ok",
+    "memory_scope": "prover_cap",
+    "heap_mb": 1900.0,
+    "rss_mb": 2300.0,
+    "probe_age_s": 4.0,
+    "check": "/api/v1/memory",
+    "memory": {"used_mb": 6000.0, "limit_mb": 14336.0},
+    "evictable": [],
+    "leased": [],
+}
+KEPT = {
+    "error": "memory_pressure",
+    "state": "kept",
+    "retry": "unknown",
+    "detail": "the text stays loaded; nothing more ran",
+    "memory_state": "critical",
+    "memory_scope": "container",
+    "check": "/api/v1/memory",
+    "memory": {},
+    "evictable": [],
+    "leased": [],
+}
 
 
 def _translate(status: int, body: dict, tools=None) -> dict:
@@ -317,8 +378,8 @@ def _translate(status: int, body: dict, tools=None) -> dict:
         translate_http_error,
     )
     from mcp_servers.lsp.server import TOOLS  # pylint: disable=import-outside-toplevel
-    return translate_http_error(_err(status, body), SessionRegistry(), "conn",
-                                tools=tools or TOOLS)
+
+    return translate_http_error(_err(status, body), SessionRegistry(), "conn", tools=tools or TOOLS)
 
 
 def test_e2_a_prover_that_died_of_memory_says_the_session_is_gone():
@@ -339,17 +400,21 @@ def test_e2_a_prover_that_died_of_memory_says_the_session_is_gone():
 
 def test_e2_stepwise_names_its_own_way_to_a_new_session():
     from mcp_servers.stepwise.config import TOOLS  # pylint: disable=import-outside-toplevel
+
     out = _translate(503, DIED, tools=TOOLS)
     assert "enter_theory(name, imports) again" in out["advice"][0]
 
 
-@pytest.mark.parametrize("state, words", [
-    ("unchanged", "Nothing ran"),
-    ("rolled_back", "rolled back"),
-    ("reset", "reset"),
-    ("unknown", "unknown"),
-    ("a_later_word", "a_later_word"),  # a word this MCP does not know yet: named, not "nothing"
-])
+@pytest.mark.parametrize(
+    "state, words",
+    [
+        ("unchanged", "Nothing ran"),
+        ("rolled_back", "rolled back"),
+        ("reset", "reset"),
+        ("unknown", "unknown"),
+        ("a_later_word", "a_later_word"),  # a word this MCP does not know yet: named, not "nothing"
+    ],
+)
 def test_e2_every_state_word_has_its_own_first_line(state, words):
     """The first line follows ``state``; only ``unchanged`` says that nothing ran."""
     out = _translate(503, {**DIED, "state": state, "memory_scope": "container"})
@@ -368,8 +433,15 @@ class _Dies(DocFake):
 
     async def load_document(self, session_id, text, **kw):
         if session_id in self.gone:
-            raise _err(404, {"error": "session_gone", "detail": "discarded",
-                             "state": "discarded", "retry": "new_session"})
+            raise _err(
+                404,
+                {
+                    "error": "session_gone",
+                    "detail": "discarded",
+                    "state": "discarded",
+                    "retry": "new_session",
+                },
+            )
         if text == self.bad:
             self.gone.add(session_id)
             raise _err(503, DIED)
@@ -381,6 +453,7 @@ def test_e2_lsp_drops_a_discarded_session_and_the_next_call_starts_a_new_one(tmp
     discarded). The binding drops the session, so the next call opens the file on a new
     session and works (it used to answer session_gone first: only the third call worked)."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, _ = doc
     fake = _Dies()
     pool._client = fake  # pylint: disable=protected-access
@@ -408,10 +481,12 @@ def test_e2_lsp_a_session_call_that_answers_discarded_drops_the_session(tmp_path
     """The same through a session call (``pool.call``: isabelle_restore here): its 503 with
     state discarded drops the binding's session; the next file call opens a new one."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = doc
 
     async def restore(sid, checkpoint_id, lease_id=None):
         raise _err(503, DIED, "POST")
+
     fake.restore_checkpoint = restore
     f = _thy(tmp_path, "DieCall")
     _call(lsp_app.isabelle_open(file_path=f))
@@ -427,6 +502,7 @@ def test_e2_a_scratch_session_whose_prover_died_is_not_handed_out_again(doc):
     not put back warm; the next run_code takes a new one (it used to take the dead one and
     answer session_gone)."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, _ = doc
     fake = _Dies()
     pool._client = fake  # pylint: disable=protected-access
@@ -462,7 +538,9 @@ def test_e2_stepwise_drops_a_discarded_theory_session():
         key = sw.pool.conn_key(ctx)
         out = json.loads(asyncio.run(sw.verify_chunk(text="lemma x: True by auto", ctx=ctx)))
         print("E2 stepwise:", out["advice"][0])
-        assert out["state"] == "discarded" and "enter_theory(name, imports) again" in out["advice"][0]
+        assert (
+            out["state"] == "discarded" and "enter_theory(name, imports) again" in out["advice"][0]
+        )
         assert key not in sw.pool._current  # pylint: disable=protected-access
         assert sw.pool.registry.get("t1") is None and out["your_sessions"] == []
         with pytest.raises(RuntimeError, match="enter_theory"):
@@ -480,6 +558,7 @@ def test_e2_stepwise_drops_a_discarded_theory_session():
 
 def test_e2_is_lost_reads_the_404_words_and_the_discarded_state():
     from mcp_servers.common import is_lost  # pylint: disable=import-outside-toplevel
+
     assert is_lost(_err(503, DIED))
     assert is_lost(_err(404, {"error": "session_gone", "state": "discarded"}))
     assert not is_lost(_err(503, KEPT))
@@ -489,9 +568,14 @@ def test_e2_is_lost_reads_the_404_words_and_the_discarded_state():
 
 
 # ---------------------------------------------------------------------- E3 (MCP3-4, MCP3-5)
-ADMISSION = {"state": "warning", "memory": {},
-             "admission": {"sessions": {"HOL": {"admit": True, "reason": None}},
-                           "build": {"admit": False, "reason": "memory"}}}
+ADMISSION = {
+    "state": "warning",
+    "memory": {},
+    "admission": {
+        "sessions": {"HOL": {"admit": True, "reason": None}},
+        "build": {"admit": False, "reason": "memory"},
+    },
+}
 
 
 @pytest.mark.parametrize("scope", ["container", "unknown"])
@@ -512,6 +596,7 @@ def test_e3_the_admission_facts_promise_no_success_for_a_step():
     """MCP3-4: the memory status's admission line is about a new session or a build only; for
     a call on a session one holds is never refused for memory, and nothing says its text fits."""
     from mcp_servers.common.memory_facts import admission_lines  # pylint: disable=import-outside-toplevel
+
     text = " ".join(admission_lines(ADMISSION))
     print("E3 admission:", text)
     assert "would admit a new session for HOL" in text and "headroom" not in text
@@ -525,9 +610,16 @@ def test_e3_no_unused_idle_release_constant_and_the_readme_tells_the_scratch_end
     its own); the LSP README said the scratch sessions are reclaimed by the reaper "if the MCP
     dies", which every stdio end was before E1."""
     from mcp_servers.common import connections  # pylint: disable=import-outside-toplevel
+
     assert not hasattr(connections, "IDLE_RELEASE_S")
-    readme = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
-                          "mcp_servers", "lsp", "README.md")
+    readme = os.path.join(
+        os.path.dirname(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        ),
+        "mcp_servers",
+        "lsp",
+        "README.md",
+    )
     with open(readme, encoding="utf-8") as fh:
         text = fh.read()
     assert "reclaimed by the\n  server's abandoned-lease reaper if the MCP dies" not in text
@@ -538,23 +630,45 @@ def test_e3_no_unused_idle_release_constant_and_the_readme_tells_the_scratch_end
 # The interactive sledgehammer answers (owner Q3): a proof that rests on sorry leaves
 # `suggestions` (and the printed "Try this" list) and stays only in `rests_on_sorry`. An older
 # server (before A5) still printed it; the MCP never offers it as a proof either way.
-RESTING = [{"method": "by (metis bad_lemma)", "lemmas": ["bad_lemma"], "reason": None},
-           {"method": "by (smt (verit) other)", "lemmas": [],
-            "reason": "it could not be checked for sorry (timeout)"}]
-OLD_SH = {"success": True, "outcome": "proved", "method": "by simp",
-          "suggestions": ["cvc5: Try this: by (metis bad_lemma) (12 ms)",
-                          "e: Try this: by simp (1 ms)",
-                          "z3: Try this: by (smt (verit) other) (30 ms)"],
-          "raw_output": "cvc5: Try this: by (metis bad_lemma) (12 ms)\ne: Try this: by simp (1 ms)\n"
-                        "z3: Try this: by (smt (verit) other) (30 ms)",
-          "rests_on_sorry": RESTING}
-NEW_SH = {"success": False, "outcome": "rests_on_sorry", "method": None, "suggestions": [],
-          "raw_output": "", "rests_on_sorry": RESTING[:1], "state": "unchanged",
-          "retry": "change_input",
-          "error": "every proof found rests on bad_lemma, which still contains sorry"}
-OLD_AT = {"found": True, "outcome": "proved", "method": "by simp",
-          "results": ["Try this: by (metis bad_lemma) (12 ms)", "Try this: by simp (1 ms)"],
-          "rests_on_sorry": RESTING[:1]}
+RESTING = [
+    {"method": "by (metis bad_lemma)", "lemmas": ["bad_lemma"], "reason": None},
+    {
+        "method": "by (smt (verit) other)",
+        "lemmas": [],
+        "reason": "it could not be checked for sorry (timeout)",
+    },
+]
+OLD_SH = {
+    "success": True,
+    "outcome": "proved",
+    "method": "by simp",
+    "suggestions": [
+        "cvc5: Try this: by (metis bad_lemma) (12 ms)",
+        "e: Try this: by simp (1 ms)",
+        "z3: Try this: by (smt (verit) other) (30 ms)",
+    ],
+    "raw_output": "cvc5: Try this: by (metis bad_lemma) (12 ms)\ne: Try this: by simp (1 ms)\n"
+    "z3: Try this: by (smt (verit) other) (30 ms)",
+    "rests_on_sorry": RESTING,
+}
+NEW_SH = {
+    "success": False,
+    "outcome": "rests_on_sorry",
+    "method": None,
+    "suggestions": [],
+    "raw_output": "",
+    "rests_on_sorry": RESTING[:1],
+    "state": "unchanged",
+    "retry": "change_input",
+    "error": "every proof found rests on bad_lemma, which still contains sorry",
+}
+OLD_AT = {
+    "found": True,
+    "outcome": "proved",
+    "method": "by simp",
+    "results": ["Try this: by (metis bad_lemma) (12 ms)", "Try this: by simp (1 ms)"],
+    "rests_on_sorry": RESTING[:1],
+}
 
 
 class _ShFake(DocFake):
@@ -570,8 +684,9 @@ class _ShFake(DocFake):
 
 
 def _no_resting_offered(out: dict) -> None:
-    printed = " ".join([*(out.get("suggestions") or []), *(out.get("results") or []),
-                        out.get("raw_output") or ""])
+    printed = " ".join(
+        [*(out.get("suggestions") or []), *(out.get("results") or []), out.get("raw_output") or ""]
+    )
     assert "bad_lemma" not in printed and "smt (verit) other" not in printed
     assert out["rests_on_sorry"]  # the list itself stays, as facts
     assert any("NOT proofs" in line and "Never paste" in line for line in out["advice"])
@@ -581,6 +696,7 @@ def test_a5_lsp_sledgehammer_never_offers_a_proof_that_rests_on_sorry(tmp_path, 
     """isabelle_sledgehammer at the tip and at a line: an older server's printed lists lose the
     resting proofs' lines (the clean one stays), and the advice says what rests_on_sorry is."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, _ = doc
     pool._client = _ShFake(OLD_SH, OLD_AT)  # pylint: disable=protected-access
     f = _thy(tmp_path, "Sh")
@@ -595,6 +711,7 @@ def test_a5_lsp_sledgehammer_never_offers_a_proof_that_rests_on_sorry(tmp_path, 
 
 def test_a5_lsp_sledgehammer_on_a_server_with_a5_adds_only_the_advice(tmp_path, doc):
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, _ = doc
     pool._client = _ShFake(NEW_SH, OLD_AT)  # pylint: disable=protected-access
     out = _call(lsp_app.isabelle_sledgehammer(file_path=_thy(tmp_path, "ShNew")))
@@ -604,9 +721,14 @@ def test_a5_lsp_sledgehammer_on_a_server_with_a5_adds_only_the_advice(tmp_path, 
 
 def test_a5_lsp_sledgehammer_without_resting_proofs_is_unchanged(tmp_path, doc):
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, _ = doc
-    clean = {**OLD_SH, "rests_on_sorry": [], "suggestions": ["e: Try this: by simp (1 ms)"],
-             "raw_output": "e: Try this: by simp (1 ms)"}
+    clean = {
+        **OLD_SH,
+        "rests_on_sorry": [],
+        "suggestions": ["e: Try this: by simp (1 ms)"],
+        "raw_output": "e: Try this: by simp (1 ms)",
+    }
     pool._client = _ShFake(clean, OLD_AT)  # pylint: disable=protected-access
     assert _call(lsp_app.isabelle_sledgehammer(file_path=_thy(tmp_path, "ShClean"))) == clean
 
@@ -638,6 +760,7 @@ def test_a5_the_tools_and_the_prompt_say_what_rests_on_sorry_is():
     rests_on_sorry is never to be pasted; none says that such a proof is in `suggestions`."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
     from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
+
     for doc_text in (lsp_app.isabelle_sledgehammer.__doc__, sw.sledgehammer.__doc__):
         assert "rests_on_sorry" in doc_text and "never" in doc_text.lower()
         assert "it is listed in" not in doc_text  # the old wording: listed among them
@@ -651,13 +774,23 @@ def test_a5_the_tools_and_the_prompt_say_what_rests_on_sorry_is():
 # `running` meanwhile. The LSP's advice reads `stopping`: the job is ending; do not resubmit;
 # poll until it is over.
 def _stopping_body(status: str = "running", error=None) -> dict:
-    return {"status": status, "stopping": status == "running", "n": 2, "done": 1, "filled": 1,
-            "pass": 1,
-            "results": [{"index": 3, "line": 2, "outcome": "proved", "method": "by simp"},
-                        {"index": 5, "line": 4, "outcome": "pending", "method": None}],
-            "patched_text": "theory T imports Main begin\nlemma a: True by simp\nend\n",
-            "eta_s": {"typical": 0, "worst": 0}, "queue_position": -1, "parked": False,
-            "error": error}
+    return {
+        "status": status,
+        "stopping": status == "running",
+        "n": 2,
+        "done": 1,
+        "filled": 1,
+        "pass": 1,
+        "results": [
+            {"index": 3, "line": 2, "outcome": "proved", "method": "by simp"},
+            {"index": 5, "line": 4, "outcome": "pending", "method": None},
+        ],
+        "patched_text": "theory T imports Main begin\nlemma a: True by simp\nend\n",
+        "eta_s": {"typical": 0, "worst": 0},
+        "queue_position": -1,
+        "parked": False,
+        "error": error,
+    }
 
 
 def test_c2_a_stopping_job_is_told_as_ending_not_as_running_on():
@@ -666,6 +799,7 @@ def test_c2_a_stopping_job_is_told_as_ending_not_as_running_on():
     error". With `stopping`, the advice says the job is ending, not to resubmit or cancel
     again, and to poll until it is over; no ETA and no "keeps running"."""
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+
     body = _stopping_body(error="stopped by a memory error (a step ran out of memory)")
     out = fill_tools.shape(body, continuing=True)
     text = " ".join(out["advice"])
@@ -680,6 +814,7 @@ def test_c2_a_stopping_job_is_told_as_ending_not_as_running_on():
 
 def test_c2_a_job_that_is_not_stopping_keeps_the_running_advice():
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+
     body = {**_stopping_body(), "stopping": False, "eta_s": {"typical": 6.0, "worst": 35.0}}
     text = " ".join(fill_tools.shape(body, continuing=True)["advice"])
     assert "keeps running server-side" in text and "Remaining: typical 6.0 s" in text
@@ -703,9 +838,13 @@ class _StoppingFake(DocFake):
         return _stopping_body("error", error="stopped by a memory error")
 
     async def fill_cancel(self, sid, lease_id=None):
-        return {"cancelled": False, **_stopping_body(error="stopped by a memory error"),
-                "state": "unknown", "retry": "check_state",
-                "note": "the job's last step still runs"}
+        return {
+            "cancelled": False,
+            **_stopping_body(error="stopped by a memory error"),
+            "state": "unknown",
+            "retry": "check_state",
+            "note": "the job's last step still runs",
+        }
 
 
 def test_c2_a_cancel_that_meets_a_stopping_job_keeps_following_it(tmp_path, doc):
@@ -714,6 +853,7 @@ def test_c2_a_cancel_that_meets_a_stopping_job_keeps_following_it(tmp_path, doc)
     served from the job's text, the file is not loaded under it) until a poll sees it over."""
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
     from tests.mcp.common.test_connections import _start_job  # pylint: disable=import-outside-toplevel
+
     pool, _ = doc
     fake = _StoppingFake(polls=0)
     pool._client = fake  # pylint: disable=protected-access
@@ -735,6 +875,7 @@ def test_c2_fill_sorries_polls_a_stopping_job_until_it_is_over(tmp_path, doc):
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp.config import Config  # pylint: disable=import-outside-toplevel
+
     pool, _ = doc
     fake = _StoppingFake(polls=2)
     pool._client = fake  # pylint: disable=protected-access
@@ -755,6 +896,7 @@ def test_c2_a_read_refused_during_a_stop_says_the_job_is_ending(tmp_path, doc):
     """A read that the job's split pass refuses (fill_in_flight): while the job is stopping,
     the advice says to poll until it is over (no "stop it with isabelle_fill_cancel")."""
     from mcp_servers.lsp.pool import fill_owns_document  # pylint: disable=import-outside-toplevel
+
     out = fill_owns_document({**_stopping_body(), "pass": 2}, "the split pass runs")
     print("C2 read:", out)
     assert out["fill"]["stopping"] is True

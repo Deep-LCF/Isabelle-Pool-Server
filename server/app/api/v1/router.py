@@ -3,6 +3,7 @@
 The endpoints live in ``server/app/api/v1/routes/`` (one module per concern);
 this module composes them in registration order (route matching is ordered).
 """
+
 from fastapi import APIRouter
 
 from .routes import (

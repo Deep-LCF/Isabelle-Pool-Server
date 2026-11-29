@@ -8,6 +8,7 @@ cgroup's OOM-kill count is ``World.oom``: a kill by the kernel raises it (``Prov
 ``oom=True``), and ``make_manager`` reads it. ``Prover.kernel_kill`` and ``Prover.reaped`` follow
 the kernel's own order: the count rises and SIGKILL is queued while the prover stays listed in
 ``/proc``, dying (neither a sighting nor a death), until its parent reaps it."""
+
 from __future__ import annotations
 
 import concurrent.futures
@@ -17,8 +18,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 ROS = "Run out of store - interrupting threads"
 FTR = "Failed to recover - exiting"
-RC = {137: "Return code: 137 (KILL SIGNAL)", 1: "Return code: 1 (ERROR)",
-      0: "Return code: 0", 130: "Return code: 130 (INTERRUPT SIGNAL)"}
+RC = {
+    137: "Return code: 137 (KILL SIGNAL)",
+    1: "Return code: 1 (ERROR)",
+    0: "Return code: 0",
+    130: "Return code: 130 (INTERRUPT SIGNAL)",
+}
 
 
 class Prover:
@@ -89,6 +94,7 @@ class World:
 
     def read_theory_header(self, text: str) -> str:  # the gateway's header read, no prover
         from tests.fakes.header import gateway_json  # pylint: disable=import-outside-toplevel
+
         return gateway_json(text)
 
     def reset(self) -> None:  # Backend_Lifecycle.reset: the old prover stops, a new one starts
@@ -112,7 +118,9 @@ class World:
     def strict_after(self, *_a: Any) -> str:  # an overlay query: it fails on a corpse
         self._n("strict_after")
         if not self.cur.alive:
-            raise RuntimeError("the prover has ended (Isabelle: " + RC.get(self.cur.rc or 0, "?") + ")")
+            raise RuntimeError(
+                "the prover has ended (Isabelle: " + RC.get(self.cur.rc or 0, "?") + ")"
+            )
         return ""
 
     def strict_before(self, *_a: Any) -> str:
@@ -184,18 +192,21 @@ def install(monkeypatch: Any, *worlds: World) -> None:
         return any(w.alive(pid) for w in worlds)
 
     monkeypatch.setattr(session_memory, "proc_matches", lambda pid, st: alive(pid))
-    monkeypatch.setattr(session_memory, "proc_running",
-                        lambda pid, st: any(w.running(pid) for w in worlds))
+    monkeypatch.setattr(
+        session_memory, "proc_running", lambda pid, st: any(w.running(pid) for w in worlds)
+    )
     monkeypatch.setattr(session_memory, "read_starttime", lambda pid: 1)
     monkeypatch.setattr(procfs, "proc_matches", lambda pid, st: alive(pid))
-    monkeypatch.setattr(memory_policy, "rss_tree",
-                        lambda pids: {p: 200 * 1024 * 1024 for p in pids if alive(p)})
+    monkeypatch.setattr(
+        memory_policy, "rss_tree", lambda pids: {p: 200 * 1024 * 1024 for p in pids if alive(p)}
+    )
 
 
 def make_manager(facts: Dict[str, Any], world: Optional[World] = None) -> Any:
     """A real manager whose memory facts are ``facts``; the cgroup's OOM-kill count is
     ``world.oom`` (None: the count cannot be read, as on cgroup v1)."""
     from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
+
     sm = SessionManager()
     sm.memory_management_enabled = False
     sm.memory_policy.memory_facts = lambda *a, **k: dict(facts)  # type: ignore[method-assign]
@@ -203,12 +214,21 @@ def make_manager(facts: Dict[str, Any], world: Optional[World] = None) -> Any:
     return sm
 
 
-def make_session(sm: Any, world: World, pid_known: bool = True, sid: str = SID,
-                 lease: str = "lease-1") -> Any:
+def make_session(
+    sm: Any, world: World, pid_known: bool = True, sid: str = SID, lease: str = "lease-1"
+) -> Any:
     from server.app.sessions.session_class import MemoryAwareSession  # noqa: PLC0415
-    s = MemoryAwareSession(session_id=uuid.UUID(sid), session_theories=[], loaded_theories=["x"],
-                           dependency_key="k", wrapper_theory=None, session_field="HOL",
-                           backend=Backend(world), task_group="default")
+
+    s = MemoryAwareSession(
+        session_id=uuid.UUID(sid),
+        session_theories=[],
+        loaded_theories=["x"],
+        dependency_key="k",
+        wrapper_theory=None,
+        session_field="HOL",
+        backend=Backend(world),
+        task_group="default",
+    )
     s.acquire_lease(lease)
     if pid_known:
         s.prover.record_pid(str(world.cur.pid))

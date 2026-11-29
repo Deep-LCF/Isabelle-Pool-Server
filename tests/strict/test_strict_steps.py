@@ -127,6 +127,7 @@ def test_a_step_that_was_not_kept_has_no_door_after_and_no_rollback(mode: bool) 
 
 def test_ir38_a_failed_rollback_poisons_the_session(monkeypatch: pytest.MonkeyPatch) -> None:
     from server.app.errors import SessionPoisoned
+
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
     sess = _Sess(_Raw(HOST, "oracle\tT.s\tHOL.smt_oracle"))
     sess.rollback_fails = True  # type: ignore[attr-defined]
@@ -156,7 +157,9 @@ def test_a_document_door_finding_resets_and_refuses(monkeypatch: pytest.MonkeyPa
     assert raw.calls[0][2] == "document" and raw.calls[0][3] == ""  # whole node, every fact
 
 
-def test_a_document_oracle_fails_the_load_and_the_fill_input_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_document_oracle_fails_the_load_and_the_fill_input_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
     v = ss.check_document(_Sess(_Raw("", "oracle\tT.s\tHOL.smt_oracle")))
     assert v.error_kind == "oracle"
@@ -165,8 +168,13 @@ def test_a_document_oracle_fails_the_load_and_the_fill_input_is_refused(monkeypa
 
 
 def test_the_step_response_carries_the_flag() -> None:
-    body = CommandResponse(success=True, subgoals=[], execution_time=0.0, used_sorry=True,
-                           oracles=[{"fact": "g", "oracles": ["skip_proof"]}]).model_dump()
+    body = CommandResponse(
+        success=True,
+        subgoals=[],
+        execution_time=0.0,
+        used_sorry=True,
+        oracles=[{"fact": "g", "oracles": ["skip_proof"]}],
+    ).model_dump()
     assert body["used_sorry"] is True and body["oracles"][0]["fact"] == "g"
     assert CommandResponse(success=True, subgoals=[], execution_time=0.0).used_sorry is False
 
@@ -176,16 +184,16 @@ def test_the_step_response_carries_the_flag() -> None:
 
 def _run_ok(raw: _Raw, step_ok: bool) -> Any:
     sess = _Sess(raw)
-    out, v = ss.guarded(sess, "TEXT", lambda: "out", kept=lambda _o: True,
-                        ok=lambda _o: step_ok)
+    out, v = ss.guarded(sess, "TEXT", lambda: "out", kept=lambda _o: True, ok=lambda _o: step_ok)
     return sess, v
 
 
 def test_ir22_an_honest_failing_step_sets_no_flag_and_no_error(mode: bool) -> None:
     sess, v = _run_ok(_Raw(HOST, "failed\tT.f1\tFailed to apply initial proof method"), False)
     assert v.used_sorry is False and v.error is None and v.error_kind is None
-    assert v.oracles == [] and v.failed == [{"fact": "f1",
-                                             "error": "Failed to apply initial proof method"}]
+    assert v.oracles == [] and v.failed == [
+        {"fact": "f1", "error": "Failed to apply initial proof method"}
+    ]
     assert sess.rolled_back == 0  # the walk vouched; O15's rollback of a failed step is V4's
 
 
@@ -198,7 +206,9 @@ def test_ir22_a_new_fact_on_an_earlier_failed_proof_is_not_genuinely_proved(mode
         assert v.used_sorry is True and v.error is None and sess.rolled_back == 0
 
 
-def test_ir21_the_door_survives_a_failed_proof_in_a_document(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ir21_the_door_survives_a_failed_proof_in_a_document(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
     raw = _Raw("", "finding\tline 2: `eval`\nfailed\tT.f1\tFailed to apply initial proof method")
     sess = _Sess(raw)
@@ -220,14 +230,20 @@ def _resets(raw: _Raw) -> int:
     return sum(1 for c in raw.calls if c == ("reset",))
 
 
-def test_v5_a_strict_document_resting_on_an_oracle_is_reset(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_v5_a_strict_document_resting_on_an_oracle_is_reset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
     raw = _Raw("", "oracle\tT.s\tHOL.smt_oracle")
     v = ss.check_document(_Sess(raw))
-    assert v.error_kind == "oracle" and "document was reset" in (v.error or "") and _resets(raw) == 1
+    assert (
+        v.error_kind == "oracle" and "document was reset" in (v.error or "") and _resets(raw) == 1
+    )
 
 
-def test_v5_a_check_that_could_not_run_resets_a_strict_document(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_v5_a_check_that_could_not_run_resets_a_strict_document(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
     raw = _Raw("", RuntimeError("Timeout waiting"))
     v = ss.check_document(_Sess(raw))
@@ -274,9 +290,14 @@ SORRY_STEP = "sorry\t1\nunnamed\t1"  # strict_after on the kept text: a sorry, a
 
 def test_ir45_a_failed_permissive_step_reads_its_flags_from_pides_text(mode: bool) -> None:
     raw = _Raw(HOST, SORRY_STEP)
-    out, v = ss.guarded(_Sess(raw), "lemma \"P\" sorry", lambda: "out", kept=lambda _o: False,
-                        ok=lambda _o: False,
-                        in_node=lambda _o: not mode)  # the backend's word (IR-60)
+    out, v = ss.guarded(
+        _Sess(raw),
+        'lemma "P" sorry',
+        lambda: "out",
+        kept=lambda _o: False,
+        ok=lambda _o: False,
+        in_node=lambda _o: not mode,
+    )  # the backend's word (IR-60)
     door = [c[2] for c in raw.calls if c[0] == "after"]
     assert door == (["" if mode else "step"])  # strict rolled the failed step back (O15 (a))
     if not mode:
@@ -345,6 +366,7 @@ def test_ir49_a_failed_pre_step_query_is_a_check_that_could_not_run(mode: bool) 
 # - IR-50: a step or chunk rolled back after its reads answered the discarded text's
 #   `subgoals`, `proof_open` and `pending_qed`.
 # - IR-51: "could not run" errors carried the Java stack trace.
+
 
 def test_ir51_the_first_line_of_an_exception() -> None:
     assert ss._first_line(NOT_RUN) == "Timeout waiting for the strict_after query"  # pylint: disable=protected-access

@@ -37,7 +37,9 @@ def test_a_step_resting_on_eval_is_proved_and_names_the_oracle() -> None:
     v = fill_checks.step_verdict(clean(oracles=["Code_Evaluation.holds_by_evaluation"]))
     assert v.proved and v.outcome == "proved"
     assert v.oracles == ["Code_Evaluation.holds_by_evaluation"]
-    both = fill_checks.step_verdict(clean(skip_proof=True, oracles=["skip_proof", "eval"], rests_on=["bad"]))
+    both = fill_checks.step_verdict(
+        clean(skip_proof=True, oracles=["skip_proof", "eval"], rests_on=["bad"])
+    )
     assert not both.proved and both.outcome == "rests_on_sorry"
 
 
@@ -45,8 +47,15 @@ def test_a_step_resting_on_eval_is_proved_and_names_the_oracle() -> None:
 
 
 def test_a_row_that_could_not_be_read_says_could_not_be_read_once() -> None:
-    v = fill_checks.step_verdict({"checked": False, "skip_proof": False, "oracles": [], "rests_on": [],
-                                  "error": "could not be read: Failed to finish proof"})
+    v = fill_checks.step_verdict(
+        {
+            "checked": False,
+            "skip_proof": False,
+            "oracles": [],
+            "rests_on": [],
+            "error": "could not be read: Failed to finish proof",
+        }
+    )
     assert v.why == "could not be read: Failed to finish proof"
     other = fill_checks.step_verdict({"checked": False, "error": "the check timed out"})
     assert other.why == "could not be checked for sorry (the check timed out)"
@@ -54,19 +63,24 @@ def test_a_row_that_could_not_be_read_says_could_not_be_read_once() -> None:
 
 def test_one_sorry_oracle_name() -> None:
     from server.app.strict import strict_steps  # pylint: disable=import-outside-toplevel
+
     assert fill_checks.SORRY_ORACLE is strict_steps.SORRY_ORACLE
 
 
 def test_l9_a_reply_that_is_not_complete_is_read_as_not_complete() -> None:
     class _S:
         fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
+
         def fact_records(self, _budget: float) -> Any:
             return {"ok": True, "complete": False, "facts": [], "statements": []}
+
     assert fill_lemmas.lemma_records(_S()).complete is False
 
 
 def test_c2_an_answer_that_says_not_checked_is_no_verdict() -> None:
-    v = fill_checks.step_verdict({"checked": False, "skip_proof": False, "oracles": [], "rests_on": []})
+    v = fill_checks.step_verdict(
+        {"checked": False, "skip_proof": False, "oracles": [], "rests_on": []}
+    )
     assert not v.proved and v.outcome == "error"
 
 
@@ -98,7 +112,10 @@ def test_skip_proof_is_rests_on_sorry_and_names_the_sorried_theorems() -> None:
 def test_skip_proof_with_no_name_says_the_walk_cannot_name_it() -> None:
     v = fill_checks.step_verdict(sorried())
     assert v.outcome == "rests_on_sorry" and v.rests_on == []
-    assert "a sorry that Isabelle's record cannot name" in v.why and "which still contains" not in v.why  # ROW8-4
+    assert (
+        "a sorry that Isabelle's record cannot name" in v.why
+        and "which still contains" not in v.why
+    )  # ROW8-4
 
 
 def test_another_oracle_is_a_proof_that_names_it() -> None:
@@ -108,9 +125,20 @@ def test_another_oracle_is_a_proof_that_names_it() -> None:
 
 
 def test_an_error_is_not_proved_and_keeps_isabelles_line() -> None:
-    v = fill_checks.step_verdict({"checked": False, "skip_proof": False, "oracles": [], "rests_on": [],
-                                  "error": "could not be read: Failed to finish proof"})
-    assert not v.proved and v.outcome == "error" and "could not be read: Failed to finish proof" in v.why
+    v = fill_checks.step_verdict(
+        {
+            "checked": False,
+            "skip_proof": False,
+            "oracles": [],
+            "rests_on": [],
+            "error": "could not be read: Failed to finish proof",
+        }
+    )
+    assert (
+        not v.proved
+        and v.outcome == "error"
+        and "could not be read: Failed to finish proof" in v.why
+    )
 
 
 def test_an_answer_without_the_q1_fields_is_no_proof() -> None:

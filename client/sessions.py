@@ -1,4 +1,5 @@
 """Session lifecycle: create / acquire / release / close / enter_theory / listings."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -61,10 +62,14 @@ class SessionsMixin(ClientBase):
         return response.json()
 
     async def close_session(
-        self, session_id: str, *, lease_id: str | None = None,
+        self,
+        session_id: str,
+        *,
+        lease_id: str | None = None,
     ) -> dict[str, Any]:
         response = await self._request(
-            "DELETE", f"{BASE_URL}/{session_id}",
+            "DELETE",
+            f"{BASE_URL}/{session_id}",
             headers=self._lease_headers(lease_id),
         )
         raise_for_answer(response)
@@ -73,10 +78,14 @@ class SessionsMixin(ClientBase):
         return {}
 
     async def release_session(
-        self, session_id: str, *, lease_id: str | None = None,
+        self,
+        session_id: str,
+        *,
+        lease_id: str | None = None,
     ) -> dict[str, Any]:
         response = await self._request(
-            "POST", f"{BASE_URL}/{session_id}/release",
+            "POST",
+            f"{BASE_URL}/{session_id}/release",
             headers=self._lease_headers(lease_id),
         )
         raise_for_answer(response)
@@ -85,8 +94,12 @@ class SessionsMixin(ClientBase):
         return {}
 
     async def enter_theory(
-        self, session_id: str, theory_name: str, *,
-        imports: list[str] | None = None, lease_id: str | None = None,
+        self,
+        session_id: str,
+        theory_name: str,
+        *,
+        imports: list[str] | None = None,
+        lease_id: str | None = None,
     ) -> dict[str, Any]:
         """Enter a theory. If ``imports`` is given, the server begins the theory with a
         correctly-quoted header (no need to send a 'theory ... begin' command yourself)."""
@@ -106,13 +119,22 @@ class SessionsMixin(ClientBase):
         return await self._get_json(BASE_URL)
 
     async def get_history(
-        self, session_id: str, limit: int = 50, *, lease_id: str | None = None,
+        self,
+        session_id: str,
+        limit: int = 50,
+        *,
+        lease_id: str | None = None,
     ) -> dict[str, Any]:
         """Command history: ``{session_id, total_commands, history}``."""
-        return await self._get_json(f"{BASE_URL}/{session_id}/history?limit={int(limit)}", lease_id=lease_id)
+        return await self._get_json(
+            f"{BASE_URL}/{session_id}/history?limit={int(limit)}", lease_id=lease_id
+        )
 
     async def get_stats(
-        self, session_id: str, *, lease_id: str | None = None,
+        self,
+        session_id: str,
+        *,
+        lease_id: str | None = None,
     ) -> dict[str, Any]:
         """Per-session stats (command counts, etc.)."""
         return await self._get_json(f"{BASE_URL}/{session_id}/stats", lease_id=lease_id)

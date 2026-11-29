@@ -10,6 +10,7 @@ the binding too.
 The reviewer's scratch test ``r4audit_MCP/tests/test_r4_discarded_200.py``, inverted, with the
 sibling paths (a read that answers 200 discarded, stepwise's sledgehammer, the fill cancel).
 Fakes only: no server."""
+
 from __future__ import annotations
 
 import asyncio
@@ -23,13 +24,25 @@ from tests.mcp.common.test_stdio_end import _Ctx, _Sess
 
 pytest.importorskip("mcp")
 
-PROVER_DIED_TEXT = ("prover process died (the session's ML process is gone — out of memory "
-                    "or killed); the session has been discarded, open a new one")
-DIED_200 = {"success": False, "error": PROVER_DIED_TEXT, "error_kind": "prover_died",
-            "state": "discarded", "retry": "new_session", "note": None,
-            "report": {"success": False, "commands": []}}
-GONE = {"error": "session_gone", "detail": "its prover died", "state": "discarded",
-        "retry": "new_session"}
+PROVER_DIED_TEXT = (
+    "prover process died (the session's ML process is gone — out of memory "
+    "or killed); the session has been discarded, open a new one"
+)
+DIED_200 = {
+    "success": False,
+    "error": PROVER_DIED_TEXT,
+    "error_kind": "prover_died",
+    "state": "discarded",
+    "retry": "new_session",
+    "note": None,
+    "report": {"success": False, "commands": []},
+}
+GONE = {
+    "error": "session_gone",
+    "detail": "its prover died",
+    "state": "discarded",
+    "retry": "new_session",
+}
 
 
 def _call(coro):
@@ -38,8 +51,9 @@ def _call(coro):
 
 def _err(status, body, method="PUT"):
     req = httpx.Request(method, "http://t/api/v1/sessions/x/document")
-    return httpx.HTTPStatusError(str(status), request=req,
-                                 response=httpx.Response(status, json=body, request=req))
+    return httpx.HTTPStatusError(
+        str(status), request=req, response=httpx.Response(status, json=body, request=req)
+    )
 
 
 class _Died200(DocFake):
@@ -66,13 +80,21 @@ class _Died200(DocFake):
     async def sledgehammer(self, sid, timeout_s=30, lease_id=None):
         """The prover is found dead during the sledgehammer: 200, outcome error, discarded."""
         self.gone.add(sid)
-        return {"success": False, "outcome": "error", "suggestions": [], "error": PROVER_DIED_TEXT,
-                "error_kind": "prover_died", "state": "discarded", "retry": "new_session"}
+        return {
+            "success": False,
+            "outcome": "error",
+            "suggestions": [],
+            "error": PROVER_DIED_TEXT,
+            "error_kind": "prover_died",
+            "state": "discarded",
+            "retry": "new_session",
+        }
 
 
 @pytest.fixture(name="doc")
 def _doc():
     from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp_server.pool, _Died200()
     saved = pool._client  # pylint: disable=protected-access
     pool._client = fake  # pylint: disable=protected-access
@@ -87,6 +109,7 @@ def test_c1_lsp_a_load_that_answers_200_discarded_drops_the_binding(tmp_path, do
     session at once, so the agent's isabelle_open (as the server's text says) opens the file on
     a new session, and the next read works there."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = doc
     f = _thy(tmp_path, "D200")
     _call(lsp_app.isabelle_open(file_path=f))
@@ -115,6 +138,7 @@ def test_c1_lsp_a_read_that_answers_200_discarded_drops_the_binding(tmp_path, do
     """A read through ``pool.call`` (the sledgehammer) answers 200 discarded: the binding drops
     the session, and the next file call opens a new one (no ``session_gone`` first)."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, _fake = doc
     f = _thy(tmp_path, "D200r")
     _call(lsp_app.isabelle_open(file_path=f))
@@ -132,6 +156,7 @@ def test_c1_a_scratch_session_whose_load_answered_200_discarded_is_not_handed_ou
     the dead session, the answer carries the contract's words and the scratch advice, and the
     next run_code takes a fresh session."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = doc
     chunk = "lemma x: True by simp"
     fake.bad = chunk
@@ -151,6 +176,7 @@ def test_c1_a_scratch_session_whose_load_answered_200_discarded_is_not_handed_ou
 
 def test_c1_a_multi_attempt_candidate_answered_200_discarded_is_dropped(tmp_path, doc):
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = doc
     f = _thy(tmp_path, "MA", "lemma a: True\n")
     _call(lsp_app.isabelle_open(file_path=f))
@@ -183,9 +209,15 @@ def test_c1_stepwise_drops_a_theory_whose_chunk_answered_200_discarded():
             if sid in self.gone:
                 raise _err(404, GONE, "POST")
             self.gone.add(sid)
-            return {"success": False, "error": PROVER_DIED_TEXT, "error_kind": "prover_died",
-                    "state": "discarded", "retry": "new_session", "commands": [],
-                    "proof_open": False}
+            return {
+                "success": False,
+                "error": PROVER_DIED_TEXT,
+                "error_kind": "prover_died",
+                "state": "discarded",
+                "retry": "new_session",
+                "commands": [],
+                "proof_open": False,
+            }
 
     fake, saved = _Fake(), sw.pool._client  # pylint: disable=protected-access
     sw.pool._client = fake  # pylint: disable=protected-access
@@ -213,9 +245,15 @@ def test_c1_stepwise_drops_a_theory_whose_sledgehammer_answered_200_discarded():
 
     class _Fake(_StepwiseFake):
         async def sledgehammer(self, sid, timeout_s=30, lease_id=None):
-            return {"success": False, "outcome": "error", "suggestions": [],
-                    "error": PROVER_DIED_TEXT, "error_kind": "prover_died",
-                    "state": "discarded", "retry": "new_session"}
+            return {
+                "success": False,
+                "outcome": "error",
+                "suggestions": [],
+                "error": PROVER_DIED_TEXT,
+                "error_kind": "prover_died",
+                "state": "discarded",
+                "retry": "new_session",
+            }
 
     fake, saved = _Fake(), sw.pool._client  # pylint: disable=protected-access
     sw.pool._client = fake  # pylint: disable=protected-access
@@ -234,8 +272,22 @@ def test_c1_stepwise_drops_a_theory_whose_sledgehammer_answered_200_discarded():
 
 def _gone_status(fake, sid):
     async def gone(s, lease_id=None):
-        raise _err(404, {**GONE, "fill_job": {"status": "error", "n": 1, "done": 0, "filled": 0,
-                                               "results": [], "patched_text": ""}}, "GET")
+        raise _err(
+            404,
+            {
+                **GONE,
+                "fill_job": {
+                    "status": "error",
+                    "n": 1,
+                    "done": 0,
+                    "filled": 0,
+                    "results": [],
+                    "patched_text": "",
+                },
+            },
+            "GET",
+        )
+
     fake.fill_status = gone
     fake.fill_cancel = gone
     fake.gone.add(sid)
@@ -246,6 +298,7 @@ def test_c1_a_fill_answer_404_session_gone_drops_the_binding(tmp_path, doc, tool
     """Reviewer's test, inverted: the fill status (or cancel) answers 404 session_gone; the
     binding drops the session, so the advised isabelle_fill_sorries starts on a new one."""
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+
     pool, fake = doc
     f = _thy(tmp_path, "FG")
     sid = _start_job(pool, fake, f)
@@ -254,8 +307,16 @@ def test_c1_a_fill_answer_404_session_gone_drops_the_binding(tmp_path, doc, tool
     lost = pool.peek_binding(f).lost
     del fake.fill_status, fake.fill_cancel  # the class's own again (a new session's job)
     again = _call(fill_tools.isabelle_fill_sorries(file_path=f, patience_s=0.0))
-    print("C1 fill gone:", tool, out.get("error"), "| lost:", lost, "|", again.get("error"),
-          again.get("status"))
+    print(
+        "C1 fill gone:",
+        tool,
+        out.get("error"),
+        "| lost:",
+        lost,
+        "|",
+        again.get("error"),
+        again.get("status"),
+    )
     assert out.get("error") == "session_gone" and lost is True
     assert again.get("error") is None and again.get("status") == "running"
     assert pool.peek_binding(f).session_id != sid
@@ -265,6 +326,7 @@ def test_c1_a_fill_404_no_fill_job_keeps_the_binding(tmp_path, doc):
     """Only a lost session drops the binding: ``no_fill_job`` is no lost session."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+
     pool, _fake = doc
     f = _thy(tmp_path, "NJ")
     _call(lsp_app.isabelle_open(file_path=f))

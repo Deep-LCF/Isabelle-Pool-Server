@@ -13,7 +13,6 @@ from client._base import ServerError
 from mcp_servers.lsp.pool import LspPool, attempt_prefix, canonical_path, header_imports
 
 
-
 # Lease-leak fix tests (isabelle-pool-server-lease-leak-issue.md):
 # the public listing must never carry lease ids, the admin listing is
 # token-gated, isabelle_close(destroy=…) is the sanctioned teardown, and the
@@ -103,6 +102,7 @@ def test_rebind_after_external_destroy(tmp_path):
 # Unit tests for mcp_servers.lsp (file-sync pool logic) — no backend, no mcp
 # package: tests target pool.py with a fake PoolAsyncClient.
 
+
 class FakeClient:
     """Stub for PoolAsyncClient — records calls, programmable 404s.
 
@@ -133,8 +133,15 @@ class FakeClient:
             "builds_in_flight": {},
         }
 
-    async def create_session(self, theories=None, field="HOL", task_group=None,
-                             heap_session=None, project=None, label=None):
+    async def create_session(
+        self,
+        theories=None,
+        field="HOL",
+        task_group=None,
+        heap_session=None,
+        project=None,
+        label=None,
+    ):
         if self.fail_create_503:
             resp = httpx.Response(
                 503,
@@ -155,20 +162,37 @@ class FakeClient:
             )
             raise httpx.HTTPStatusError("503", request=resp.request, response=resp)
         self._counter += 1
-        self.created.append({
-            "theories": theories, "field": field, "task_group": task_group,
-            "heap_session": heap_session, "label": label,
-        })
+        self.created.append(
+            {
+                "theories": theories,
+                "field": field,
+                "task_group": task_group,
+                "heap_session": heap_session,
+                "label": label,
+            }
+        )
         return {"session_id": f"s{self._counter}", "lease_id": f"L{self._counter}"}
 
-    async def acquire_session(self, theories=None, field="HOL", reuse_dirty=True,
-                              task_group=None, heap_session=None, project=None,
-                              label=None):
-        self.acquired.append({
-            "theories": theories, "field": field, "reuse_dirty": reuse_dirty,
-            "task_group": task_group, "heap_session": heap_session,
-            "label": label,
-        })
+    async def acquire_session(
+        self,
+        theories=None,
+        field="HOL",
+        reuse_dirty=True,
+        task_group=None,
+        heap_session=None,
+        project=None,
+        label=None,
+    ):
+        self.acquired.append(
+            {
+                "theories": theories,
+                "field": field,
+                "reuse_dirty": reuse_dirty,
+                "task_group": task_group,
+                "heap_session": heap_session,
+                "label": label,
+            }
+        )
         # Server rule: a session with command history (every load_document
         # records one) is DIRTY and is skipped when reuse_dirty is False.
         for i in range(len(self.idle) - 1, -1, -1):
@@ -196,15 +220,32 @@ class FakeClient:
         # Emulates POST /api/v1/parse_theory_header on simple headers (tests/fakes/header.py:
         # tests may import server code; the MCP itself may not); no header: Isabelle's 422.
         from tests.fakes.header import endpoint_answer, gateway_json
+
         if not json.loads(gateway_json(text))["ok"]:
-            raise ServerError(httpx.Response(
-                422, json={"error": "header_unreadable", "detail": "no header",
-                           "state": "unchanged", "retry": "change_input"},
-                request=httpx.Request("POST", "http://test/api/v1/parse_theory_header")))
+            raise ServerError(
+                httpx.Response(
+                    422,
+                    json={
+                        "error": "header_unreadable",
+                        "detail": "no header",
+                        "state": "unchanged",
+                        "retry": "change_input",
+                    },
+                    request=httpx.Request("POST", "http://test/api/v1/parse_theory_header"),
+                )
+            )
         return endpoint_answer(text)
 
-    async def load_document(self, session_id, text, thy_name=None, imports=None,
-                            timeout=None, report=False, lease_id=None):
+    async def load_document(
+        self,
+        session_id,
+        text,
+        thy_name=None,
+        imports=None,
+        timeout=None,
+        report=False,
+        lease_id=None,
+    ):
         if self.fail_next_load_404 or self.fail_load_404_times > 0:
             self.fail_next_load_404 = False
             self.fail_load_404_times = max(0, self.fail_load_404_times - 1)
@@ -228,7 +269,7 @@ def test_sync_unchanged_file_no_reload(tmp_path):
 
     async def run():
         binding = await pool.get_binding(str(f))
-        first = await pool.sync(binding)   # first sync loads
+        first = await pool.sync(binding)  # first sync loads
         second = await pool.sync(binding)  # unchanged: no reload
         return first, second
 
@@ -246,7 +287,9 @@ def test_sync_changed_file_reloads_once(tmp_path):
     async def run():
         binding = await pool.get_binding(str(f))
         await pool.sync(binding)
-        f.write_text("theory T imports Main begin\nlemma t: True by simp\nlemma u: True by simp\nend\n")
+        f.write_text(
+            "theory T imports Main begin\nlemma t: True by simp\nlemma u: True by simp\nend\n"
+        )
         return await pool.sync(binding)
 
     assert asyncio.run(run()) is True
@@ -289,11 +332,11 @@ def test_binding_reuse_is_clean_only(tmp_path):
 
     async def run():
         b1 = await pool.get_binding(str(f1))
-        await pool.sync(b1)                      # s1 loads A → dirty
-        await pool.close_binding(str(f1))        # s1 released, dirty
-        b2 = await pool.get_binding(str(f2))     # must NOT be s1
-        await pool.close_binding(str(f2))        # s2 released CLEAN (never synced)
-        b3 = await pool.get_binding(str(f3))     # may reuse s2 warm
+        await pool.sync(b1)  # s1 loads A → dirty
+        await pool.close_binding(str(f1))  # s1 released, dirty
+        b2 = await pool.get_binding(str(f2))  # must NOT be s1
+        await pool.close_binding(str(f2))  # s2 released CLEAN (never synced)
+        b3 = await pool.get_binding(str(f3))  # may reuse s2 warm
         return b1, b2, b3
 
     b1, b2, b3 = asyncio.run(run())
@@ -324,7 +367,7 @@ def test_a_404_is_not_repeated_and_the_next_call_opens_fresh(tmp_path):
         return binding, acquired_in_the_call, fresh, reloaded
 
     binding, acquired_in_the_call, fresh, reloaded = asyncio.run(run())
-    assert binding.lost is True and acquired_in_the_call == 1   # nothing new in that call
+    assert binding.lost is True and acquired_in_the_call == 1  # nothing new in that call
     assert fresh.session_id == "s2" and fresh.task_group == "g1"  # its settings kept
     assert reloaded is True and pool._client.loads[-1]["session_id"] == "s2"
     assert pool._client.released == []  # the lost session is not the MCP's to release
@@ -451,9 +494,7 @@ def test_the_open_after_a_404_reparses_current_imports(tmp_path):
         binding = await pool.get_binding(str(f))
         await pool.sync(binding)
         pool._client.fail_next_load_404 = True
-        f.write_text(
-            "theory T imports Complex_Main begin\nlemma t2: True by simp\nend\n"
-        )
+        f.write_text("theory T imports Complex_Main begin\nlemma t2: True by simp\nend\n")
         with pytest.raises(httpx.HTTPStatusError):  # not repeated (M3)
             await pool.sync(binding)
         await pool.sync(await pool.get_binding(str(f)))  # the caller's next call
@@ -465,11 +506,13 @@ def test_the_open_after_a_404_reparses_current_imports(tmp_path):
 
 # ---------------------------------------------------- Bug 17 / MCP-1: scratch slots
 
+
 def test_scratch_slot_returned_when_holder_is_cancelled(monkeypatch):
     """A cancelled holder used to leak its slot: with the pool at its cap the next
     acquire then waited forever. The bracket drops the slot on cancellation and
     the next acquire gets a fresh session immediately."""
     from mcp_servers.lsp.config import Config
+
     monkeypatch.setattr(Config, "SCRATCH_POOL_SIZE", 1)
     monkeypatch.setattr(Config, "SCRATCH_WAIT_TIMEOUT", 5.0)
     pool = _pool_with_fake()
@@ -493,7 +536,7 @@ def test_scratch_slot_returned_when_holder_is_cancelled(monkeypatch):
 
     sid, _ = asyncio.run(run())
     assert pool._client.closed == ["s1"]  # the cancelled holder's session was dropped
-    assert sid == "s2"                     # and a fresh one created in its place
+    assert sid == "s2"  # and a fresh one created in its place
 
 
 def test_scratch_bracket_drops_on_404_and_releases_otherwise():
@@ -511,8 +554,8 @@ def test_scratch_bracket_drops_on_404_and_releases_otherwise():
         with pytest.raises(httpx.HTTPStatusError):
             async with pool.scratch.scratch_session(key):
                 raise httpx.HTTPStatusError(
-                    "404", request=httpx.Request("PUT", "http://test"),
-                    response=httpx.Response(404))
+                    "404", request=httpx.Request("PUT", "http://test"), response=httpx.Response(404)
+                )
         fresh, _ = await pool.scratch.acquire_scratch(key)
         return reused, fresh
 
@@ -523,6 +566,7 @@ def test_scratch_bracket_drops_on_404_and_releases_otherwise():
 
 def test_scratch_wait_is_bounded(monkeypatch):
     from mcp_servers.lsp.config import Config
+
     monkeypatch.setattr(Config, "SCRATCH_POOL_SIZE", 1)
     monkeypatch.setattr(Config, "SCRATCH_WAIT_TIMEOUT", 0.2)
     pool = _pool_with_fake()
@@ -537,6 +581,7 @@ def test_scratch_wait_is_bounded(monkeypatch):
 
 
 # ------------------------------------------- Bug 20 / MCP-3: single-flight bindings
+
 
 def test_concurrent_first_calls_share_one_binding(tmp_path):
     """Two concurrent first calls on one file must create ONE session and return
@@ -554,8 +599,9 @@ def test_concurrent_first_calls_share_one_binding(tmp_path):
     pool._client.acquire_session = acquire_slowly
 
     async def run():
-        return await asyncio.gather(pool.get_binding(str(f)), pool.get_binding(str(f)),
-                                    pool.get_binding(str(f)))
+        return await asyncio.gather(
+            pool.get_binding(str(f)), pool.get_binding(str(f)), pool.get_binding(str(f))
+        )
 
     b1, b2, b3 = asyncio.run(run())
     assert b1 is b2 is b3
@@ -579,8 +625,9 @@ def test_failed_creation_is_not_cached_and_waiters_see_the_error(tmp_path):
     pool._client.acquire_session = failing_acquire
 
     async def run():
-        results = await asyncio.gather(pool.get_binding(str(f)), pool.get_binding(str(f)),
-                                       return_exceptions=True)
+        results = await asyncio.gather(
+            pool.get_binding(str(f)), pool.get_binding(str(f)), return_exceptions=True
+        )
         retry = await pool.get_binding(str(f))  # a later call retries cleanly
         return results, retry
 
@@ -617,9 +664,7 @@ def test_registry_tracks_bindings_and_scratch(tmp_path):
 def test_scratch_idle_ttl_closes_stale_sessions(monkeypatch):
     from mcp_servers.lsp.config import Config
 
-    monkeypatch.setattr(
-        Config, "SCRATCH_IDLE_S", 0.0
-    )  # everything released is stale at once
+    monkeypatch.setattr(Config, "SCRATCH_IDLE_S", 0.0)  # everything released is stale at once
     pool = _pool_with_fake()
     key = pool.scratch.scratch_key("default", None, ["Main"], None)
 
@@ -627,9 +672,7 @@ def test_scratch_idle_ttl_closes_stale_sessions(monkeypatch):
         a = await pool.scratch.acquire_scratch(key)
         await pool.scratch.release_scratch(key, *a)
         await asyncio.sleep(0.01)
-        b = await pool.scratch.acquire_scratch(
-            key
-        )  # the stale one is dropped, a fresh one created
+        b = await pool.scratch.acquire_scratch(key)  # the stale one is dropped, a fresh one created
         return a, b
 
     a, b = asyncio.run(run())
@@ -648,9 +691,7 @@ def test_retire_idle_scratch_and_release_idle_bindings(tmp_path):
         s = await pool.scratch.acquire_scratch(key)
         await pool.scratch.release_scratch(key, *s)
         dropped = await pool.scratch.retire_idle_scratch(0.0)
-        pool.registry.touch(
-            b.session_id, now=0.0
-        )  # pretend the file was last used long ago
+        pool.registry.touch(b.session_id, now=0.0)  # pretend the file was last used long ago
         released = await pool.release_idle_bindings(60.0)
         return dropped, released, s[0], b.session_id
 
@@ -686,10 +727,7 @@ def test_multi_attempt_candidate_reports_memory_pressure(tmp_path):
         )
     )
     (cand,) = out
-    assert (
-        cand["error"] == "memory_pressure"
-        and cand["candidate"] == "lemma b: True by simp"
-    )
+    assert cand["error"] == "memory_pressure" and cand["candidate"] == "lemma b: True by simp"
     assert cand["advice"] and "HTTPStatusError" not in json.dumps(cand)
     assert cand["others"]["builds_in_flight"] == 1
 
@@ -697,12 +735,8 @@ def test_multi_attempt_candidate_reports_memory_pressure(tmp_path):
 def test_run_code_reports_memory_pressure():
     lsp_app, fake = _lsp_app_with_fake()
     fake.fail_create_503 = True
-    out = json.loads(
-        asyncio.run(lsp_app.isabelle_run_code(chunk="lemma c: True by simp"))
-    )
-    assert (
-        out["success"] is False and out["error"] == "memory_pressure" and out["advice"]
-    )
+    out = json.loads(asyncio.run(lsp_app.isabelle_run_code(chunk="lemma c: True by simp")))
+    assert out["success"] is False and out["error"] == "memory_pressure" and out["advice"]
 
 
 # ------------------------------------------------------- the session image
@@ -786,6 +820,7 @@ def test_scratch_sessions_start_on_the_same_image(tmp_path, monkeypatch):
 
 def _fresh_scratch_pool():
     from mcp_servers.lsp import server as lsp_server
+
     pool = lsp_server.pool
     pool._bindings.clear()
     pool.scratch._scratch.clear()
@@ -808,8 +843,8 @@ def test_run_code_reports_a_dead_scratch_session_and_never_repeats_the_call():
     out = json.loads(asyncio.run(lsp_app.isabelle_run_code(chunk="lemma c: True by simp")))
     assert out["success"] is False and out["error"] == "session_gone"
     assert "nothing ran" in out["advice"][0] and "next call takes a fresh one" in out["advice"][0]
-    assert fake.loads == [] and _scratch_creates(fake) == 1   # one session, no second load
-    assert fake.closed == ["s1"]                               # the dead session was dropped
+    assert fake.loads == [] and _scratch_creates(fake) == 1  # one session, no second load
+    assert fake.closed == ["s1"]  # the dead session was dropped
     again = json.loads(asyncio.run(lsp_app.isabelle_run_code(chunk="lemma c: True by simp")))
     assert again["success"] is True and _scratch_creates(fake) == 2
 
@@ -822,7 +857,12 @@ def test_multi_attempt_candidate_reports_a_dead_scratch_session(tmp_path):
     asyncio.run(lsp_app.isabelle_open(file_path=str(f)))  # the file's own load
     loads = len(fake.loads)
     fake.fail_load_404_times = 1  # the candidate's scratch load
-    (cand,) = json.loads(asyncio.run(lsp_app.isabelle_multi_attempt(
-        file_path=str(f), line=2, candidates=["lemma b: True by simp"])))
+    (cand,) = json.loads(
+        asyncio.run(
+            lsp_app.isabelle_multi_attempt(
+                file_path=str(f), line=2, candidates=["lemma b: True by simp"]
+            )
+        )
+    )
     assert cand["error"] == "session_gone" and "nothing ran" in cand["advice"][0]
     assert len(fake.loads) == loads and _scratch_creates(fake) == 1

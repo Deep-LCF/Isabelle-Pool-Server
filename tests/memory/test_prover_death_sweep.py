@@ -2,6 +2,7 @@
 before the reaper and the kept-run bound, so a kept run whose prover died, or an idle session
 whose prover died, is told as a death, never reset or reaped with a false reason; and the known
 limit of a session whose pid is unknown."""
+
 from __future__ import annotations
 
 import asyncio
@@ -65,8 +66,11 @@ def test_known_limit_the_sweep_misses_a_pid_unknown_death_its_next_call_tells_it
     s.backend.raw.phase = "Terminated(Process_Result(1,List(),List(),1.0s elapsed time))"
     _run(sm.sweep.cleanup_once())
     assert uuid.UUID(SID) in sm._lru  # pylint: disable=protected-access  # the limit
-    body = api(sm).post(f"/api/v1/sessions/{SID}/commands", json={"command": "by auto"},
-                        headers=LEASE).json()
+    body = (
+        api(sm)
+        .post(f"/api/v1/sessions/{SID}/commands", json={"command": "by auto"}, headers=LEASE)
+        .json()
+    )
     assert body["error_kind"] == "prover_died" and RC[1] in body["error"], body
     assert uuid.UUID(SID) not in sm._lru  # pylint: disable=protected-access
     assert RC[1] in _why(sm), _why(sm)
@@ -87,7 +91,8 @@ def _dead_after_reset(monkeypatch: Any) -> Any:
 
 
 def test_known_limit_a_snapshot_read_with_the_pid_unknown_answers_the_last_snapshot(
-        api: Any, monkeypatch: Any) -> None:
+    api: Any, monkeypatch: Any
+) -> None:
     """The known limit as it is: a snapshot read (no PIDE query) on a dead prover whose pid is not
     known yet answers the last snapshot (200); the next sweep tells the death."""
     _world, sm, _s = _dead_after_reset(monkeypatch)
@@ -105,10 +110,10 @@ def test_the_sweep_finds_a_pid_unknown_death_through_the_kept_pid(monkeypatch: A
     assert "killed by signal 9" in why and "cannot tell who sent it" in why, why
 
 
-
 @pytest.mark.parametrize("delay", [0.2, 0.55, 0.65, 0.9])
-def test_a_call_and_the_sweep_find_one_death_with_one_verdict(api: Any, monkeypatch: Any,
-                                                             delay: float) -> None:
+def test_a_call_and_the_sweep_find_one_death_with_one_verdict(
+    api: Any, monkeypatch: Any, delay: float
+) -> None:
     """The prover died with code 1; Poly/ML's exit line arrives ``delay`` after the first end
     read. The sweep reads the record; a step arrives 0.1 s later and finds the death. One discard,
     and the step's answer and the next 404 agree on memory or not."""

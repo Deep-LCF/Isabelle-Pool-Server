@@ -24,8 +24,10 @@ def test_repl11_budget0_verify_chunk_discards_the_chunk(second_server: Callable[
         first = s.verify_chunk('lemma foo: "True" by simp')
         second = s.verify_chunk('lemma foo: "True" by simp')
         source = s.get("source")
-        assert first.status_code == 200 and second.status_code == 200, (first.text[:300],
-                                                                        second.text[:300])
+        assert first.status_code == 200 and second.status_code == 200, (
+            first.text[:300],
+            second.text[:300],
+        )
         b1, b2 = first.json(), second.json()
         assert b1.get("success") is False and b1.get("error_kind") == "probe_failed", b1
         assert "Duplicate" not in (b2.get("error") or ""), b2
@@ -33,15 +35,18 @@ def test_repl11_budget0_verify_chunk_discards_the_chunk(second_server: Callable[
         assert "lemma foo" not in source.text, source.text[:500]
     with srv.session(label="live-repl11-doc") as s:
         # no trailing `end`, or no probe runs
-        doc = s.document('theory Probe_Doc imports Main begin\nlemma foo: "True" by simp', timeout=120)
+        doc = s.document(
+            'theory Probe_Doc imports Main begin\nlemma foo: "True" by simp', timeout=120
+        )
         body = doc.json()
         assert body.get("error_kind") == "probe_failed", body
         rep = body.get("report") or {}
         assert rep.get("proof_open") is None and rep.get("probe_error"), rep
 
 
-def test_srv23_a_kept_run_is_stopped_by_the_bound(second_server: Callable[..., Api],
-                                                   poly_guard: Set[int]) -> None:
+def test_srv23_a_kept_run_is_stopped_by_the_bound(
+    second_server: Callable[..., Api], poly_guard: Set[int]
+) -> None:
     srv = second_server(ISABELLE_KEEP_MAX_S="20", ISABELLE_CLEANUP_INTERVAL="5")
     head = 'theory B23a imports Main begin\nlemma ok1: "True" by simp\n'
     loop = 'lemma loop: "(a::nat) = b"\n  by (rule trans)+\n'

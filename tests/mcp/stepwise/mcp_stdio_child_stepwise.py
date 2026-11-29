@@ -17,7 +17,9 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # the repository root
+ROOT = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+)  # the repository root
 # The root, not the script's own folder (Python puts it first): a folder of tests/ named like a
 # library (tests/mcp) would hide the library.
 sys.path[:] = [ROOT] + [p for p in sys.path if os.path.abspath(p or os.curdir) != HERE]
@@ -60,6 +62,7 @@ class _Sw(_StepwiseFake):
 
 def main() -> None:
     from mcp_servers.stepwise import app  # pylint: disable=import-outside-toplevel
+
     app.pool._client = _Sw()  # pylint: disable=protected-access
     log("child start")
     try:

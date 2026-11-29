@@ -51,7 +51,9 @@ def _row_ids() -> list[str]:
     lines = _tracker_lines()
     start = next(i for i, line in enumerate(lines) if line.startswith("## Open Findings Tracker"))
     end = next(i for i, line in enumerate(lines) if i > start and line.startswith("## "))
-    rows = [line for line in lines[start:end] if line.startswith("| ") and not line.startswith("|---")]
+    rows = [
+        line for line in lines[start:end] if line.startswith("| ") and not line.startswith("|---")
+    ]
     cells = [row.split("|")[1].strip() for row in rows]
     return [cell.split()[0] for cell in cells if cell != "ID"]
 
@@ -68,11 +70,17 @@ def product_files() -> list[Path]:
     try:
         out = subprocess.run(
             ["git", "ls-files", "-z", "--", *PRODUCT_ROOTS],
-            cwd=ROOT, capture_output=True, check=True,
+            cwd=ROOT,
+            capture_output=True,
+            check=True,
         ).stdout.decode("utf-8")
     except (OSError, subprocess.CalledProcessError):
-        return [path for root in PRODUCT_ROOTS for path in sorted((ROOT / root).rglob("*"))
-                if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".md"]
+        return [
+            path
+            for root in PRODUCT_ROOTS
+            for path in sorted((ROOT / root).rglob("*"))
+            if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".md"
+        ]
     return [ROOT / p for p in out.split("\0") if p and not p.endswith(".md")]
 
 
@@ -106,7 +114,8 @@ def test_no_finding_id_in_product_code() -> None:
         for number, line in enumerate(text.splitlines(), 1):
             found += [
                 f"{path.relative_to(ROOT).as_posix()}:{number}: {t}"
-                for t in TOKEN.findall(line) if t in ids
+                for t in TOKEN.findall(line)
+                if t in ids
             ]
     assert not found, (
         "finding IDs in product code (move the history to docs/ISSUES.md or "

@@ -38,7 +38,9 @@ async def _until(pred: Any, limit: float = 10.0) -> None:
         await asyncio.sleep(0.005)
 
 
-def test_fill5_2_a_late_proof_during_the_final_load_s_lock_wait_is_not_confirmed(monkeypatch: Any) -> None:
+def test_fill5_2_a_late_proof_during_the_final_load_s_lock_wait_is_not_confirmed(
+    monkeypatch: Any,
+) -> None:
     """a (try0) is planned and confirmed; c's step lands during the final load's lock wait: c is
     proved by its own check, ``confirmed: null``, and the document does not hold patched_text."""
     monkeypatch.setattr(fill_stages, "job_wait_s", lambda _job: 0.1)
@@ -49,11 +51,23 @@ def test_fill5_2_a_late_proof_during_the_final_load_s_lock_wait_is_not_confirmed
             return {"found": True, "subgoals": 1, "results": ["Try this: by blast (1 ms)"]}
         return NONE
 
-    report = {"success": True, "commands": [C(0, "lemma", 1), C(1, "by", 1, 14), C(2, "lemma", 2),
-                                            C(3, "sorry", 2, 14), C(4, "lemma", 3), C(5, "sorry", 3, 14)]}
-    sess = _CheckSess({(0, "by simp"): _ans(), (4, "by blast"): _ans()},
-                      probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
-                      hammer=hammer, reload_report=report)
+    report = {
+        "success": True,
+        "commands": [
+            C(0, "lemma", 1),
+            C(1, "by", 1, 14),
+            C(2, "lemma", 2),
+            C(3, "sorry", 2, 14),
+            C(4, "lemma", 3),
+            C(5, "sorry", 3, 14),
+        ],
+    }
+    sess = _CheckSess(
+        {(0, "by simp"): _ans(), (4, "by blast"): _ans()},
+        probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
+        hammer=hammer,
+        reload_report=report,
+    )
 
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
@@ -78,17 +92,30 @@ def test_a2_the_final_load_loads_the_planned_text_and_places_the_planned_proofs(
     ``patched_text`` after the plan was fixed (an earlier row gets a two-line proof) moves no
     span and changes no loaded text."""
     from server.app.fill import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+
     text = 'lemma a: "A" sorry\nlemma b: "B" sorry\n'
     cmds = [C(0, "lemma", 1), C(1, "sorry", 1, 14), C(2, "lemma", 2), C(3, "sorry", 2, 14)]
-    job = fs.FillJob(session_id="s", text=text, timeout_s=5, max_total_s=60.0, provers="",
-                     targets=fs.extract_targets(cmds))
+    job = fs.FillJob(
+        session_id="s",
+        text=text,
+        timeout_s=5,
+        max_total_s=60.0,
+        provers="",
+        targets=fs.extract_targets(cmds),
+    )
     a, b = job.results
     b.outcome, b.replacement = "proved", "by simp"
     planned = fill_final.plan_of(job)
     a.outcome, a.replacement = "proved", "apply simp\n  done"  # lands after the plan was fixed
-    report = {"success": False, "commands": [
-        C(0, "lemma", 1), C(1, "sorry", 1, 14), C(2, "lemma", 2),
-        dict(C(3, "by", 2, 14), status="failed", messages=[{"sev": "error", "text": "Failed"}])]}
+    report = {
+        "success": False,
+        "commands": [
+            C(0, "lemma", 1),
+            C(1, "sorry", 1, 14),
+            C(2, "lemma", 2),
+            dict(C(3, "by", 2, 14), status="failed", messages=[{"sev": "error", "text": "Failed"}]),
+        ],
+    }
     texts: List[str] = []
     sess = _CheckSess({}, reload_report=report)
     plain = sess.load_document
@@ -128,13 +155,16 @@ def _run(sess: Any) -> Any:
         job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
         await _until(lambda: job.status in TERMINAL)
         return job.to_dict()
+
     return asyncio.run(go())
 
 
 # --- FILL5-6: a discard during the job's own release of its helpers closes the job ----------------
 
 
-def test_fill5_6_a_cancel_during_the_own_end_s_helper_release_closes_the_job(monkeypatch: Any) -> None:
+def test_fill5_6_a_cancel_during_the_own_end_s_helper_release_closes_the_job(
+    monkeypatch: Any,
+) -> None:
     """The job's own end awaits its helpers' release; a discard (cancel_job_nowait) lands then: the
     CancelledError leaves the finally, and the job is closed (``ended`` set, terminal, its rows
     say why), so a waiter does not wait its whole bound."""
@@ -160,4 +190,7 @@ def test_fill5_6_a_cancel_during_the_own_end_s_helper_release_closes_the_job(mon
     body = job.to_dict()
     assert job.ended.is_set() and waited < 0.5 and body["status"] in TERMINAL
     assert body["stopped_by"] == "session_lost" and body["final_check"]["cause"] == "session_lost"
-    assert (body["results"][1]["outcome"], body["results"][1]["confirmed"]) == ("proved", None)  # no load ran
+    assert (body["results"][1]["outcome"], body["results"][1]["confirmed"]) == (
+        "proved",
+        None,
+    )  # no load ran

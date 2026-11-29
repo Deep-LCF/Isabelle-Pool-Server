@@ -134,9 +134,7 @@ class _Raw:
 class _CannedSession(MemoryAwareSession):
     """A memory-aware session whose operations return canned results."""
 
-    canned_step = SmallStepExecuteResult(
-        success=True, output="ok", subgoals=[], execution_time=0.1
-    )
+    canned_step = SmallStepExecuteResult(success=True, output="ok", subgoals=[], execution_time=0.1)
     canned_chunk = {
         "report": {"success": True, "timed_out": False, "commands": []},
         "execution_time": 0.1,
@@ -175,7 +173,9 @@ class _Manager:
         self.discarded = []
         self.admit = admit
         self.idle_timeout, self.max_lease_age = 1800.0, 7200.0
-        self.atp = SimpleNamespace(track_sledgehammer=lambda _s: contextlib.nullcontext())  # no solver to attribute
+        self.atp = SimpleNamespace(
+            track_sledgehammer=lambda _s: contextlib.nullcontext()
+        )  # no solver to attribute
         # the pool's memory policy over this fake, with its canned facts and build gate
         self.memory_policy = MemoryPolicy(self)
         self.memory_policy.memory_facts = self.memory_facts
@@ -256,9 +256,7 @@ def test_memory_endpoint_shape_and_field_whitelist(api):
     body = resp.json()
     assert body["state"] == "warning" and body["builds_in_flight"]["heap"] == 1
     (row,) = body["sessions"]
-    assert (
-        row["rss_mb"] == 850.0 and row["expires_in_s"] == 3.0 and row["leased"] is True
-    )
+    assert row["rss_mb"] == 850.0 and row["expires_in_s"] == 3.0 and row["leased"] is True
     assert "lease_id" not in row and "ml_pid" not in row and "dependency_key" not in row
     assert "MUST-NOT-APPEAR" not in resp.text
 
@@ -280,9 +278,7 @@ def test_command_out_of_memory_is_labelled(api):
     )
     poly_line(s)
     client = api(_Manager(s))
-    r = client.post(
-        f"/api/v1/sessions/{SID}/commands", json={"command": "by auto"}, headers=LEASE
-    )
+    r = client.post(f"/api/v1/sessions/{SID}/commands", json={"command": "by auto"}, headers=LEASE)
     body = r.json()  # no verdict: 503 memory_pressure (owner, round 2 decision 1)
     assert r.status_code == 503 and body["error"] == "memory_pressure", body
     assert body["retry"] == "unknown" and POLY_LINE in body["detail"]
@@ -312,7 +308,8 @@ def test_dead_prover_overrides_stale_success_and_discards(api, tmp_path, monkeyp
     monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s = _session()
-    s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")  # pid known, process absent
+    s.prover.record_pid("999")
+    s.prover.record_heap("size_heap=1")  # pid known, process absent
     mgr = _Manager(s)
     body = (
         api(mgr)
@@ -332,9 +329,7 @@ def test_dead_prover_overrides_stale_success_and_discards(api, tmp_path, monkeyp
 def test_dead_prover_detected_by_session_phase_when_pid_unknown(api):
     """B1: before the first probe the pid is unknown; Isabelle's phase is the signal."""
     s = _session()
-    s.backend.raw.phase = (
-        "Terminated(Process_Result(137,List(),List(),8.1s elapsed time))"
-    )
+    s.backend.raw.phase = "Terminated(Process_Result(137,List(),List(),8.1s elapsed time))"
     mgr = _Manager(s)
     body = (
         api(mgr)
@@ -365,7 +360,8 @@ def test_known_dead_pid_skips_the_backend_call(api, tmp_path, monkeypatch):
     monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s = _session()
-    s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")
+    s.prover.record_pid("999")
+    s.prover.record_heap("size_heap=1")
     calls = []
     s.execute_command = lambda *a, **kw: calls.append(1) or s.canned_step  # type: ignore[method-assign]
     s.verify_chunk = lambda *a, **kw: calls.append(1) or s.canned_chunk  # type: ignore[method-assign]
@@ -391,9 +387,7 @@ def test_exception_on_dead_prover_answers_as_the_return_path(api):
     s = _session()
 
     def boom(*a, **kw):
-        raise RuntimeError(
-            "Timeout waiting for isabelle_pool_server_goals_query result"
-        )
+        raise RuntimeError("Timeout waiting for isabelle_pool_server_goals_query result")
 
     s.execute_command = boom  # type: ignore[method-assign]
     s.backend.raw.phase = "Terminated(Process_Result(137))"
@@ -434,9 +428,7 @@ def test_chunk_error_message_is_classified(api):
                     "line": 2,
                     "kind": "by",
                     "status": "failed",
-                    "messages": [
-                        {"sev": "error", "text": "exception Size raised (line 2)"}
-                    ],
+                    "messages": [{"sev": "error", "text": "exception Size raised (line 2)"}],
                 },
             ],
         },
@@ -491,7 +483,8 @@ def test_chunk_dead_prover(api, tmp_path, monkeypatch):
     monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s = _session()
-    s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")
+    s.prover.record_pid("999")
+    s.prover.record_heap("size_heap=1")
     mgr = _Manager(s)
     body = (
         api(mgr)
@@ -530,13 +523,9 @@ def test_document_load_carries_error_kind(api):
 def test_heap_build_in_progress_beats_memory_gate(api):
     from pathlib import Path
 
-    project = str(
-        Path(__file__).resolve().parents[2] / "examples" / "heap_demo_project"
-    )
+    project = str(Path(__file__).resolve().parents[2] / "examples" / "heap_demo_project")
     client = api(_Manager(admit=False), _HeapPool(status="building"))
-    resp = client.post(
-        "/api/v1/heaps/build", json={"task_group": "alpha", "project": project}
-    )
+    resp = client.post("/api/v1/heaps/build", json={"task_group": "alpha", "project": project})
     assert resp.status_code == 409
 
 
@@ -553,9 +542,7 @@ def test_client_memory_status_route_and_header():
         )
 
     c = PoolAsyncClient("http://gym")
-    c.client = httpx.AsyncClient(
-        base_url="http://gym", transport=httpx.MockTransport(handler)
-    )
+    c.client = httpx.AsyncClient(base_url="http://gym", transport=httpx.MockTransport(handler))
     assert c.last_memory_state == "unknown"
     out = asyncio.run(c.memory_status())
     assert out == {"state": "critical"}

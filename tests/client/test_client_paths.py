@@ -6,6 +6,7 @@ Uses httpx.MockTransport so no server is needed. Regression guard for the
 server's OpenAPI path set when FastAPI is importable, so a renamed route on
 either side fails here.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -20,10 +21,22 @@ from client.async_client import PoolAsyncClient
 def _client_with_recorder(recorded):
     def handler(request: httpx.Request) -> httpx.Response:
         recorded.append((request.method, request.url.path, dict(request.headers)))
-        body = {"theory_name": "T", "imports": ["Main"], "suggested_field": None,
-                "session_id": "s1", "lease_id": "L1", "success": True, "sessions": [],
-                "heaps": [], "source": "", "theory": "T", "subgoals": [], "count": 0,
-                "proof_finished": True, "facts": []}
+        body = {
+            "theory_name": "T",
+            "imports": ["Main"],
+            "suggested_field": None,
+            "session_id": "s1",
+            "lease_id": "L1",
+            "success": True,
+            "sessions": [],
+            "heaps": [],
+            "source": "",
+            "theory": "T",
+            "subgoals": [],
+            "count": 0,
+            "proof_finished": True,
+            "facts": [],
+        }
         return httpx.Response(200, json=body)
 
     c = PoolAsyncClient("http://gym")
@@ -146,4 +159,6 @@ def test_verify_bigstep_file_names_the_theory_after_the_file(tmp_path) -> None:
     f.write_text("(* theory Decoy *)\ntheory Other imports Main begin\nend\n", encoding="utf-8")
     asyncio.run(c.verify_bigstep_file(f))
     assert bodies[0]["theory_name"] == "Problem_1"
-    assert not hasattr(async_client, "extract_theory_name") and not hasattr(async_client, "THEORY_RE")
+    assert not hasattr(async_client, "extract_theory_name") and not hasattr(
+        async_client, "THEORY_RE"
+    )

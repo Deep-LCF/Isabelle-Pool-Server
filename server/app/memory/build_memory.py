@@ -26,12 +26,14 @@ from server.app.memory.prover_judge import kill_words
 KILL_CODES = (137, -9)
 #: The answer's words for a build killed by signal 9 while the OOM-kill count rose: the server's
 #: memory was short (``memory_scope: container``).
-KILLED_TEXT = ("the build's process was killed by signal 9 (exit 137), as the out-of-memory "
-               "killer does")
+KILLED_TEXT = (
+    "the build's process was killed by signal 9 (exit 137), as the out-of-memory killer does"
+)
 #: What the OOM-kill count says of a kill that is no memory error, by whether both counts were read.
 NO_OOM_KILL = "the kernel recorded no OOM kill in this container while the build ran"
-NO_OOM_COUNT = ("the server has no reading of the kernel's OOM-kill count to compare (it cannot "
-                "be read here)")
+NO_OOM_COUNT = (
+    "the server has no reading of the kernel's OOM-kill count to compare (it cannot be read here)"
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -43,8 +45,9 @@ class BuildKill:
     text: str
 
 
-def build_kill(returncode: Optional[int], oom_before: Optional[int],
-               oom_after: Optional[int]) -> Optional[BuildKill]:
+def build_kill(
+    returncode: Optional[int], oom_before: Optional[int], oom_after: Optional[int]
+) -> Optional[BuildKill]:
     """The kill rule for a build that ended with ``returncode``, the OOM-kill count read at its
     start (``oom_before``) and at its end (``oom_after``; None where it cannot be read). None when
     the build was not killed by signal 9."""

@@ -52,10 +52,15 @@ class MemoryAwareSession(_Isabelle_Session):
             # still listed in the process table but is not a prover left running.
             # Only with a known start time: a bare pid may have been reused by an
             # unrelated process since the prover ended.
-            if (pid is not None and starttime is not None and proc_matches(pid, starttime)
-                    and process_tree.running(pid)):
+            if (
+                pid is not None
+                and starttime is not None
+                and proc_matches(pid, starttime)
+                and process_tree.running(pid)
+            ):
                 ended = process_tree.kill_trees([process_tree.tree_root(pid)])
                 logger.error(
                     "prover pid=%s still ran after the backend closed; ended %d process(es)",
-                    pid, len(ended),
+                    pid,
+                    len(ended),
                 )

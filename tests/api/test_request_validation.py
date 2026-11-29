@@ -41,6 +41,7 @@ def test_chunk_verify_request_rejects_empty_chunk():
 # (G36), a Java error keeps only Isabelle's line (G25), and every step, chunk and document outcome
 # has its state and retry (outcomes.py).
 
+
 def test_g36_a_timeout_must_be_positive() -> None:
     for model, key in ((CommandRequest, "command"), (ChunkVerifyRequest, "chunk")):
         with pytest.raises(ValidationError):
@@ -57,8 +58,10 @@ def test_g36_a_timeout_must_be_positive() -> None:
 TEXT = 'theory Shared imports Main begin\nlemma inj_false: "False" sorry\nend\n'
 
 
-V4 = ('HOL" + options [quick_and_dirty = true] theories "Shared" session "Dummy" in '
-      '"/app/examples/heap_demo_project" = "HOL')
+V4 = (
+    'HOL" + options [quick_and_dirty = true] theories "Shared" session "Dummy" in '
+    '"/app/examples/heap_demo_project" = "HOL'
+)
 
 
 V5 = V4.replace("quick_and_dirty", "skip_proofs")

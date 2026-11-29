@@ -49,9 +49,17 @@ def sock_dir() -> Iterator[Path]:
 
 
 def _connect_as(path: Path, groups: list) -> str:
-    out = subprocess.run([sys.executable, "-I", "-c", CONNECT, str(path)], user=NOBODY,
-                         group=NOBODY, extra_groups=groups, cwd="/", capture_output=True,
-                         text=True, timeout=30, check=False)
+    out = subprocess.run(
+        [sys.executable, "-I", "-c", CONNECT, str(path)],
+        user=NOBODY,
+        group=NOBODY,
+        extra_groups=groups,
+        cwd="/",
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
     return out.stdout.strip() or out.stderr.strip()[-300:]
 
 
@@ -76,7 +84,7 @@ def _tcp_listen_ports(pid: int) -> Set[int]:
         except OSError:
             continue
         if link.startswith("socket:["):
-            inodes.add(link[len("socket:["):-1])
+            inodes.add(link[len("socket:[") : -1])
     ports = set()
     for table in ("/proc/net/tcp", "/proc/net/tcp6"):
         for row in Path(table).read_text().splitlines()[1:]:
@@ -88,18 +96,28 @@ def _tcp_listen_ports(pid: int) -> Set[int]:
 
 def _start_refused(path: Path, **env: str) -> str:
     """A start that must refuse before uvicorn and the gateway: its exit and output."""
-    proc = subprocess.run([sys.executable, "-m", "server.app.main"], cwd=str(REPO),
-                          env={**os.environ, "ISABELLE_SERVER_UDS": str(path),
-                               "ISABELLE_SERVER_PORT": str(SECOND_PORT + 1),
-                               "ISABELLE_SERVER_LOG_DIR": "/tmp/ips-uds-refused-logs",
-                               **env},
-                          capture_output=True, text=True, timeout=120, check=False)
+    proc = subprocess.run(
+        [sys.executable, "-m", "server.app.main"],
+        cwd=str(REPO),
+        env={
+            **os.environ,
+            "ISABELLE_SERVER_UDS": str(path),
+            "ISABELLE_SERVER_PORT": str(SECOND_PORT + 1),
+            "ISABELLE_SERVER_LOG_DIR": "/tmp/ips-uds-refused-logs",
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
     assert proc.returncode != 0, proc.stdout[-1000:] + proc.stderr[-1000:]
     return proc.stdout + proc.stderr
 
 
-def test_the_api_on_a_unix_socket(second_server: Callable[..., Api], sock_dir: Path,
-                                  monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_api_on_a_unix_socket(
+    second_server: Callable[..., Api], sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = sock_dir / "ips.sock"
     stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     stale.bind(str(path))  # what a killed server leaves

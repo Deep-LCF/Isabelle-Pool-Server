@@ -25,7 +25,8 @@ RESTING_ADVICE = (
     "or it could not be checked (its `reason` says why: a fact it uses whose own proof failed, "
     "or a replay that did not close its subgoal). Never paste one: a false lemma makes anything "
     "provable. Prove or fix those lemmas, or that failed proof, first, then call sledgehammer "
-    "again; a replay that did not finish proves nothing either way.")
+    "again; a replay that did not finish proves nothing either way."
+)
 PRINTED_LISTS = ("suggestions", "results")
 
 
@@ -33,8 +34,11 @@ def _resting_methods(body: Dict[str, Any]) -> List[str]:
     rows = body.get("rests_on_sorry")
     if not isinstance(rows, list):
         return []
-    return [str(r["method"]).strip() for r in rows
-            if isinstance(r, dict) and str(r.get("method") or "").strip()]
+    return [
+        str(r["method"]).strip()
+        for r in rows
+        if isinstance(r, dict) and str(r.get("method") or "").strip()
+    ]
 
 
 def _offers(line: Any, methods: List[str]) -> bool:
@@ -58,8 +62,9 @@ def sledgehammer_answer(body: Any) -> Any:
         if isinstance(out.get(key), list):
             out[key] = [line for line in out[key] if not _offers(line, methods)]
     if isinstance(out.get("raw_output"), str):
-        out["raw_output"] = "\n".join(line for line in out["raw_output"].splitlines()
-                                      if not _offers(line, methods))
+        out["raw_output"] = "\n".join(
+            line for line in out["raw_output"].splitlines() if not _offers(line, methods)
+        )
     advice = list(out["advice"]) if isinstance(out.get("advice"), list) else []
     out["advice"] = advice + [RESTING_ADVICE]
     return out

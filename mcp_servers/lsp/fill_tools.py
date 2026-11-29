@@ -50,22 +50,32 @@ def _fill_error(exc: httpx.HTTPStatusError) -> Optional[Dict[str, Any]]:
         # one advice source: the job's lines, the end's fields in words with no call_ran words (a
         # poll is not the call that ran), then the one line that the session ended
         end = prover_end_lines({k: v for k, v in info["body"].items() if k != "call_ran"})
-        out.update(error="session_gone", advice=out.get("advice", []) + end + [
-            GONE_LINE + (GONE_MEMORY if job and memory_end(job) else GONE_AGAIN)])
+        out.update(
+            error="session_gone",
+            advice=out.get("advice", [])
+            + end
+            + [GONE_LINE + (GONE_MEMORY if job and memory_end(job) else GONE_AGAIN)],
+        )
         return out
     return None
 
 
 # Any end of the session: discarded (its prover died, poisoned, a gateway restart) or closed (the
 # reaper, a close); the 404's detail says which (a reaped session is not "discarded").
-GONE_LINE = ("The file's session has ended (see detail), so the job ended with it; the results "
-             "above are what it had found. The MCP dropped that session")
-GONE_AGAIN = (": isabelle_fill_sorries(file_path) opens the file on a new session, if you call it "
-              "again for the rest.")
+GONE_LINE = (
+    "The file's session has ended (see detail), so the job ended with it; the results "
+    "above are what it had found. The MCP dropped that session"
+)
+GONE_AGAIN = (
+    ": isabelle_fill_sorries(file_path) opens the file on a new session, if you call it "
+    "again for the rest."
+)
 # ... after the job's own memory error: no new job advised
-GONE_MEMORY = (". A memory error ended the job (memory_error): whether a new fill job would help is "
-               "unknown; decide from the memory facts (isabelle_memory_status()) whether and when "
-               "to start one; nothing repeats it for you.")
+GONE_MEMORY = (
+    ". A memory error ended the job (memory_error): whether a new fill job would help is "
+    "unknown; decide from the memory facts (isabelle_memory_status()) whether and when "
+    "to start one; nothing repeats it for you."
+)
 
 
 def _lost(exc: httpx.HTTPStatusError) -> bool:
@@ -79,9 +89,7 @@ def _lost(exc: httpx.HTTPStatusError) -> bool:
 def _no_fill_job() -> Dict[str, Any]:
     return {
         "error": "no_fill_job",
-        "advice": [
-            "No fill job on this file; call isabelle_fill_sorries(file_path) first."
-        ],
+        "advice": ["No fill job on this file; call isabelle_fill_sorries(file_path) first."],
     }
 
 
@@ -190,8 +198,13 @@ async def isabelle_fill_sorries(
     total = float(max_total_s if max_total_s is not None else Config.FILL_MAX_TOTAL_S)
     patience = float(patience_s if patience_s is not None else Config.FILL_PATIENCE_S)
     stages: Dict[str, Any] = {}
-    for key, val in (("try0_s", try0_s), ("nitpick_s", nitpick_s), ("isar", isar),
-                     ("split", split), ("parallel", parallel)):
+    for key, val in (
+        ("try0_s", try0_s),
+        ("nitpick_s", nitpick_s),
+        ("isar", isar),
+        ("split", split),
+        ("parallel", parallel),
+    ):
         if val is not None:
             stages[key] = val
     # From this call on the job owns the session's document, until the MCP sees it end (a
@@ -291,7 +304,9 @@ async def isabelle_fill_cancel(file_path: str, ctx: Optional[Context] = None) ->
         return _j(_no_fill_job())
     out = shape(body, continuing=body.get("status") not in _TERMINAL)
     out["cancelled"] = bool(body.get("cancelled"))
-    out.update({k: body[k] for k in ("state", "retry", "note") if k in body})  # its last step may still run
+    out.update(
+        {k: body[k] for k in ("state", "retry", "note") if k in body}
+    )  # its last step may still run
     return _j(out)
 
 

@@ -40,13 +40,15 @@ class DeploySettings(BaseSettings):
     in deploy/, never by the server."""
 
     VERSION: str = Field(
-        "Isabelle2026", validation_alias="ISABELLE_VERSION",
+        "Isabelle2026",
+        validation_alias="ISABELLE_VERSION",
         json_schema_extra={"env_example": "Isabelle2026"},
         description="The Isabelle distribution the image installs (docker-compose.yml) and "
         "deploy/native_setup.sh --system installs on the host. Isabelle2026 is the version "
         "this code supports; its release candidates also build, Isabelle2025-2 and earlier "
         "do not (the PIDE header API changed in 2026-RC1). Heaps are version-locked: never "
-        "share an Isabelle user directory or volume between versions.")
+        "share an Isabelle user directory or volume between versions.",
+    )
 
 
 HEADER = """\
@@ -112,8 +114,14 @@ def _line(name: str, field: FieldInfo) -> str:
 
 
 def _comment(text: str) -> List[str]:
-    return textwrap.wrap(" ".join(text.split()), WIDTH - 2, initial_indent="# ",
-                         subsequent_indent="# ", break_on_hyphens=False, break_long_words=False)
+    return textwrap.wrap(
+        " ".join(text.split()),
+        WIDTH - 2,
+        initial_indent="# ",
+        subsequent_indent="# ",
+        break_on_hyphens=False,
+        break_long_words=False,
+    )
 
 
 def _section(model: type[BaseSettings]) -> Iterator[str]:
@@ -142,13 +150,16 @@ def render() -> str:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--check", action="store_true",
-                        help="exit 1 when the committed file differs")
+    parser.add_argument(
+        "--check", action="store_true", help="exit 1 when the committed file differs"
+    )
     args = parser.parse_args(argv)
     text = render()
     if args.check:
         same = TARGET.exists() and TARGET.read_text(encoding="utf-8") == text
-        print(f"{TARGET.name} is {'current' if same else 'out of date: run python -m deploy.env_example'}")
+        print(
+            f"{TARGET.name} is {'current' if same else 'out of date: run python -m deploy.env_example'}"
+        )
         return 0 if same else 1
     TARGET.write_text(text, encoding="utf-8")
     print(f"wrote {TARGET}")

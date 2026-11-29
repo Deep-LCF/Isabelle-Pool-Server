@@ -28,7 +28,9 @@ def test_a2_an_apply_suggestion_on_two_subgoals_is_checked(api: Api) -> None:
         assert s.command('lemma ap: "rev [] = ([]::nat list) & True"').get("success") is True
         assert s.command("apply (rule conjI)").get("success") is True
         clean = s.sledgehammer(timeout_s=10).json()
-        print(f"\nclean: outcome={clean.get('outcome')} method={clean.get('method')!r} retry={clean.get('retry')}")
+        print(
+            f"\nclean: outcome={clean.get('outcome')} method={clean.get('method')!r} retry={clean.get('retry')}"
+        )
         assert clean["success"] is True and clean["outcome"] == "proved", clean
         assert str(clean["method"]).startswith("apply"), clean
         assert clean["rests_on_sorry"] == [] and clean["retry"] is None, clean
@@ -40,8 +42,10 @@ def test_a2_an_apply_suggestion_on_two_subgoals_is_checked(api: Api) -> None:
         assert s.command('lemma ap2: "f 3 = 0 & True"').get("success") is True
         assert s.command("apply (rule conjI)").get("success") is True
         resting = s.sledgehammer(timeout_s=10).json()
-        print(f"resting: outcome={resting.get('outcome')} rests_on_sorry={resting.get('rests_on_sorry')} "
-              f"retry={resting.get('retry')}")
+        print(
+            f"resting: outcome={resting.get('outcome')} rests_on_sorry={resting.get('rests_on_sorry')} "
+            f"retry={resting.get('retry')}"
+        )
         assert resting["success"] is False and resting["outcome"] == "rests_on_sorry", resting
         # A5's contract: the resting proof's own "Try this:" line leaves the printed lists;
         # Sledgehammer's other lines ("Done") stay and carry no proof; the status line of simp, a

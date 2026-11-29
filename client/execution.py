@@ -8,6 +8,7 @@ a fresh reading when the call ended), ``heap_mb`` and ``probe_age_s`` (the sessi
 latest ML heap from Isabelle's statistics stream and its age; None for a big-step build). They
 are None on every other answer. The client repeats no call: whether a larger timeout helps is
 the caller's choice."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -45,7 +46,6 @@ def sledgehammer_wait_s(timeout_s: float) -> float:
     return 2 * one + HOOKS_MARGIN_S
 
 
-
 #: How long past a big-step request's own ``timeout`` the client waits for its answer. The
 #: server answers a build that timed out only after it has killed the build's process group
 #: and reaped it (``build_verify.kill_build_tree``: SIGTERM,
@@ -53,6 +53,7 @@ def sledgehammer_wait_s(timeout_s: float) -> float:
 #: ``bigstep_time_cut``) must reach the caller instead of a client timeout. At least that kill
 #: bound, with room for the request's own setup.
 BIGSTEP_ANSWER_GRACE_S = 60.0
+
 
 class ExecutionMixin(ClientBase):
     async def execute_command(
@@ -145,7 +146,10 @@ class ExecutionMixin(ClientBase):
         return response.json()
 
     async def get_last_report(
-        self, session_id: str, *, lease_id: str | None = None,
+        self,
+        session_id: str,
+        *,
+        lease_id: str | None = None,
     ) -> dict[str, Any]:
         """The retained report of the session's most recent ``verify_chunk`` call:
         ``{report, execution_time, timestamp}``. Raises for HTTP 404 if no
@@ -184,8 +188,13 @@ class ExecutionMixin(ClientBase):
         response = await self._request(
             "PUT",
             f"{BASE_URL}/{session_id}/document",
-            json_body={"text": text, "thy_name": thy_name, "imports": imports,
-                       "timeout": budget, "report": report},
+            json_body={
+                "text": text,
+                "thy_name": thy_name,
+                "imports": imports,
+                "timeout": budget,
+                "report": report,
+            },
             headers=self._lease_headers(lease_id),
             timeout=server_wait_s(budget) if budget is not None else None,
         )
@@ -283,7 +292,12 @@ class ExecutionMixin(ClientBase):
         return response.json()
 
     async def sledgehammer_at(
-        self, session_id: str, line: int, *, subgoal: int = 1, timeout_s: int = 30,
+        self,
+        session_id: str,
+        line: int,
+        *,
+        subgoal: int = 1,
+        timeout_s: int = 30,
         lease_id: str | None = None,
     ) -> dict[str, Any]:
         """Position-explicit sledgehammer (overlay; no text edits):
@@ -292,7 +306,8 @@ class ExecutionMixin(ClientBase):
         are only in ``rests_on_sorry`` (``results`` never shows them), with ``state`` and
         ``retry`` when none is offered, as for :meth:`sledgehammer`."""
         response = await self._request(
-            "POST", f"{BASE_URL}/{session_id}/sledgehammer_at",
+            "POST",
+            f"{BASE_URL}/{session_id}/sledgehammer_at",
             json_body={"line": int(line), "subgoal": int(subgoal), "timeout_s": int(timeout_s)},
             headers=self._lease_headers(lease_id),
             # same grace as the tip endpoint: prover time + semaphore queueing
@@ -362,8 +377,13 @@ class ExecutionMixin(ClientBase):
         }
         if provers:
             body["provers"] = provers
-        for key, val in (("try0_s", try0_s), ("nitpick_s", nitpick_s), ("isar", isar),
-                         ("split", split), ("parallel", parallel)):
+        for key, val in (
+            ("try0_s", try0_s),
+            ("nitpick_s", nitpick_s),
+            ("isar", isar),
+            ("split", split),
+            ("parallel", parallel),
+        ):
             if val is not None:
                 body[key] = val
         response = await self._request(
@@ -376,9 +396,7 @@ class ExecutionMixin(ClientBase):
         raise_for_answer(response)
         return response.json()
 
-    async def fill_status(
-        self, session_id: str, *, lease_id: str | None = None
-    ) -> dict[str, Any]:
+    async def fill_status(self, session_id: str, *, lease_id: str | None = None) -> dict[str, Any]:
         """The job state (``GET …/fill_sorries``): status, per-sorry results (with
         ``rests_on`` and ``confirmed``, see :meth:`fill_sorries`), ``patched_text``,
         ``final_check``, ``lemmas`` (see :meth:`fill_sorries`), ``eta_s``,
@@ -395,13 +413,9 @@ class ExecutionMixin(ClientBase):
         ``gateway`` after its gateway's memory end); ``split_end`` is null, or why the split pass
         ended early (``cause``, ``reason``, a timed-out reload's ``memory_state``, ``heap_mb``,
         ``probe_age_s``, ``memory_record``)."""
-        return await self._get_json(
-            f"{BASE_URL}/{session_id}/fill_sorries", lease_id=lease_id
-        )
+        return await self._get_json(f"{BASE_URL}/{session_id}/fill_sorries", lease_id=lease_id)
 
-    async def fill_cancel(
-        self, session_id: str, *, lease_id: str | None = None
-    ) -> dict[str, Any]:
+    async def fill_cancel(self, session_id: str, *, lease_id: str | None = None) -> dict[str, Any]:
         """Cancel the session's job (``DELETE …/fill_sorries``). Returns the job's last state once
         its last step has left the session. A session the server discarded meanwhile (its
         prover died) raises ``ServerError`` 404 ``session_gone``, whose ``body["fill_job"]`` is

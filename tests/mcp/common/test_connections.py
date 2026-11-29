@@ -27,8 +27,10 @@ from tests.mcp.lsp.test_lsp_connections import LspFake, _clear, _Conn, _fill_bod
 
 pytest.importorskip("mcp")
 
-SKELETON = ("theory Split imports Main begin\nlemma a: True\n  apply (intro conjI)\n"
-            "  subgoal sorry\n  done\nend\n")
+SKELETON = (
+    "theory Split imports Main begin\nlemma a: True\n  apply (intro conjI)\n"
+    "  subgoal sorry\n  done\nend\n"
+)
 
 
 def _call(coro):
@@ -49,10 +51,17 @@ class DocFake(LspFake):
 
     async def load_document(self, session_id, text, **kw):
         if self.fill_state.get(session_id) == "running":
-            resp = httpx.Response(409, json={"error": "fill_in_flight", "detail": "job runs",
-                                             "state": "unchanged", "retry": "after_seconds",
-                                             "retry_after_s": 5},
-                                  request=httpx.Request("PUT", "http://t"))
+            resp = httpx.Response(
+                409,
+                json={
+                    "error": "fill_in_flight",
+                    "detail": "job runs",
+                    "state": "unchanged",
+                    "retry": "after_seconds",
+                    "retry_after_s": 5,
+                },
+                request=httpx.Request("PUT", "http://t"),
+            )
             raise httpx.HTTPStatusError("409", request=resp.request, response=resp)
         out = await super().load_document(session_id, text, **kw)
         self.doc[session_id] = text
@@ -122,6 +131,7 @@ class DocFake(LspFake):
 def _doc():
     """The LSP process's own pool with a DocFake; emptied again after the test."""
     from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp_server.pool, DocFake()
     saved = pool._client  # pylint: disable=protected-access
     pool._client = fake  # pylint: disable=protected-access
@@ -135,6 +145,7 @@ def _start_job(pool, fake, path):
     """Open the file and start a fill job that keeps running; the session id of the binding."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+
     _call(lsp_app.isabelle_open(file_path=path))
     assert _call(fill_tools.isabelle_fill_sorries(file_path=path, patience_s=0.0))["continuing"]
     return pool.peek_binding(path).session_id
@@ -143,6 +154,7 @@ def _start_job(pool, fake, path):
 def _document_reads(path):
     """Every LSP tool that reads the file's session document, as (name, coroutine factory)."""
     from mcp_servers.lsp import app as a  # pylint: disable=import-outside-toplevel
+
     return [
         ("isabelle_source", lambda: a.isabelle_source(file_path=path)),
         ("isabelle_goal", lambda: a.isabelle_goal(file_path=path, line=2)),
@@ -165,10 +177,15 @@ def _is_fill_refusal(out: dict) -> bool:
     """The caller-contract answer of a read the fill job refused: nothing ran, retry later,
     with advice to poll or cancel the job."""
     advice = " ".join(out.get("advice") or [])
-    return (out.get("error") == "fill_in_flight" and out.get("state") == "unchanged"
-            and out.get("retry") == "after_seconds" and (out.get("retry_after_s") or 0) > 0
-            and bool(out.get("detail")) and "isabelle_fill_status" in advice
-            and "isabelle_fill_cancel" in advice)
+    return (
+        out.get("error") == "fill_in_flight"
+        and out.get("state") == "unchanged"
+        and out.get("retry") == "after_seconds"
+        and (out.get("retry_after_s") or 0) > 0
+        and bool(out.get("detail"))
+        and "isabelle_fill_status" in advice
+        and "isabelle_fill_cancel" in advice
+    )
 
 
 # ---------------------------------------------------------------------------- D1 (MCP-4)
@@ -177,10 +194,11 @@ def test_r5_split_pass_document_is_never_shown_as_the_file(tmp_path, doc):
     session holds the pass-1 patch with skeletons: every tool that reads the session's document
     answers fill_in_flight and reads nothing; the skeleton reaches no answer."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = doc
     path = _thy(tmp_path, "Split")
     sid = _start_job(pool, fake, path)
-    fake.doc[sid], fake.fill_pass[sid] = SKELETON, 2   # the split pass reloaded its own text
+    fake.doc[sid], fake.fill_pass[sid] = SKELETON, 2  # the split pass reloaded its own text
     answers = {name: _call(make()) for name, make in _document_reads(path)}
     shown = [name for name, out in answers.items() if "subgoal sorry" in json.dumps(out)]
     refused = [name for name, out in answers.items() if _is_fill_refusal(out)]
@@ -198,6 +216,7 @@ def test_d1_pass_one_reads_the_submitted_text_as_before(tmp_path, doc):
     """In pass 1 the session's document is the submitted text, the file: reads answer as
     before; the status is read before and after the read."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = doc
     path = _thy(tmp_path, "One")
     _start_job(pool, fake, path)
@@ -211,12 +230,14 @@ def test_d1_a_read_that_overlaps_the_switch_to_the_split_pass_is_not_shown(tmp_p
     """The status says pass 1 before the read; the split pass's reload lands while the read
     runs (the read sees the skeleton), and the status after says pass 2: the read is dropped."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = doc
     path = _thy(tmp_path, "Overlap")
     sid = _start_job(pool, fake, path)
 
     def split_pass_starts(s):
         fake.doc[s], fake.fill_pass[s] = SKELETON, 2
+
     fake.on_read = split_pass_starts
     out = _call(lsp_app.isabelle_goal(file_path=path, line=2))
     print("D1 overlap:", out)
@@ -230,12 +251,14 @@ def test_d1_a_job_that_ends_during_the_read_is_not_read_again(tmp_path, doc):
     is not repeated for the caller (it used to load the file and read again); the answer says
     the job ended and nothing is shown, and the caller's next call loads the file and reads."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = doc
     path = _thy(tmp_path, "Ends")
     sid = _start_job(pool, fake, path)
 
     def job_ends(s):
         fake.fill_state[s], fake.doc[s] = "done", SKELETON
+
     fake.on_read = job_ends
     loads = len(fake.loads)
     out = _call(lsp_app.isabelle_source(file_path=path))
@@ -253,6 +276,7 @@ def test_d1_the_fill_advice_names_the_reads_refused_in_the_split_pass():
     """The advice of a continuing job says that reads of the file's session are refused while
     the split pass runs, not only document-changing tools (fill_tools.py:69-73)."""
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+
     out = fill_tools.shape(_fill_body("running"), continuing=True)
     text = " ".join(out["advice"])
     assert "split pass" in text and "reads" in text
@@ -264,6 +288,7 @@ def test_d1_the_fill_advice_names_the_reads_refused_in_the_split_pass():
 def _lsp():
     """The LSP process's own pool with a plain LspFake; emptied again after the test."""
     from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp_server.pool, LspFake()
     saved = pool._client  # pylint: disable=protected-access
     pool._client = fake  # pylint: disable=protected-access
@@ -276,13 +301,21 @@ def _lsp():
 def _asgi(manager):
     async def app(scope, receive, send):
         await manager.handle_request(scope, receive, send)
+
     return app
 
 
 HDR = {"accept": "application/json, text/event-stream", "content-type": "application/json"}
-INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-        "params": {"protocolVersion": "2025-06-18", "capabilities": {},
-                   "clientInfo": {"name": "t", "version": "0"}}}
+INIT = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "t", "version": "0"},
+    },
+}
 
 
 async def _init(http):
@@ -291,14 +324,23 @@ async def _init(http):
     h = {**HDR, "mcp-protocol-version": "2025-06-18"}
     if sid:
         h["mcp-session-id"] = sid
-    await http.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"},
-                    headers=h)
+    await http.post(
+        "/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=h
+    )
     return sid, h
 
 
 async def _tool(http, h, name, args, rid=2):
-    return await http.post("/mcp", json={"jsonrpc": "2.0", "id": rid, "method": "tools/call",
-                                         "params": {"name": name, "arguments": args}}, headers=h)
+    return await http.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": rid,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": args},
+        },
+        headers=h,
+    )
 
 
 def _payload(r) -> dict:
@@ -328,6 +370,7 @@ def test_r2_a_streamable_http_connection_that_ends_releases_its_files(tmp_path, 
         StreamableHTTPSessionManager,
     )
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp
     a_file, shared = _thy(tmp_path, "OnlyA"), _thy(tmp_path, "Shared")
     mgr = StreamableHTTPSessionManager(app=lsp_app.mcp._mcp_server, json_response=True)  # pylint: disable=protected-access
@@ -342,8 +385,11 @@ def test_r2_a_streamable_http_connection_that_ends_releases_its_files(tmp_path, 
                 _payload(await _tool(http, ha, "isabelle_open", {"file_path": shared}))
                 _payload(await _tool(http, hb, "isabelle_open", {"file_path": shared}))
                 _payload(await _tool(http, ha, "isabelle_open", {"file_path": a_file}))
-                st = _payload(await _tool(http, ha, "isabelle_fill_sorries",
-                                          {"file_path": a_file, "patience_s": 0}))
+                st = _payload(
+                    await _tool(
+                        http, ha, "isabelle_fill_sorries", {"file_path": a_file, "patience_s": 0}
+                    )
+                )
                 assert st["continuing"] is True
                 bindings = pool._bindings  # pylint: disable=protected-access
                 a_conn = next(c for (c, p) in bindings if p == os.path.realpath(a_file))
@@ -356,24 +402,28 @@ def test_r2_a_streamable_http_connection_that_ends_releases_its_files(tmp_path, 
                 out["a_entries"] = [e.session_id for e in pool.registry.all() if e.owner is a_conn]
                 out["a_streak"] = a_conn in pool.registry._memory_failures  # pylint: disable=protected-access
                 out["jobs_running"] = [s for s, v in fake.fill_state.items() if v == "running"]
-                out["b_kept"] = (b_bind.session_id not in fake.released
-                                 and bindings.get((b_bind.conn, b_bind.file_path)) is b_bind)
+                out["b_kept"] = (
+                    b_bind.session_id not in fake.released
+                    and bindings.get((b_bind.conn, b_bind.file_path)) is b_bind
+                )
                 # A's agent reconnects: a new connection, which cannot reach A's earlier job
                 _, ha2 = await _init(http)
-                out["reconnect"] = _payload(await _tool(http, ha2, "isabelle_fill_status",
-                                                        {"file_path": a_file})).get("error")
+                out["reconnect"] = _payload(
+                    await _tool(http, ha2, "isabelle_fill_status", {"file_path": a_file})
+                ).get("error")
                 acquired = len(fake.acquired)
-                out["reopen"] = _payload(await _tool(http, ha2, "isabelle_open",
-                                                     {"file_path": a_file}))["synced"]
+                out["reopen"] = _payload(
+                    await _tool(http, ha2, "isabelle_open", {"file_path": a_file})
+                )["synced"]
                 out["reopen_acquired"] = len(fake.acquired) - acquired
 
     asyncio.run(run())
     print("D2 R2:", json.dumps(out, indent=1, default=str))
     assert out["delete"] == 200 and out["released_in_time"] is True
     assert out["a_keys"] == [] and out["a_entries"] == [] and out["a_streak"] is False
-    assert out["jobs_running"] == []                  # the server ends A's job with its lease
+    assert out["jobs_running"] == []  # the server ends A's job with its lease
     assert out["b_kept"] is True
-    assert out["reconnect"] == "no_fill_job"           # documented: a reconnect starts anew
+    assert out["reconnect"] == "no_fill_job"  # documented: a reconnect starts anew
     assert out["reopen"] is True and out["reopen_acquired"] == 1
 
 
@@ -385,6 +435,7 @@ def test_r4_connections_that_end_leave_nothing_held(tmp_path, lsp):
     )
     from mcp_servers.common import KIND_BINDING  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp
     path = _thy(tmp_path, "Same")
 
@@ -398,8 +449,16 @@ def test_r4_connections_that_end_leave_nothing_held(tmp_path, lsp):
         await _until(lambda: len(fake.released) >= 5)
 
     asyncio.run(run())
-    print("D2 R4: bindings", len(pool._bindings), "registry", len(pool.registry.all()),  # pylint: disable=protected-access
-          "acquired", len(fake.acquired), "released", len(fake.released))
+    print(
+        "D2 R4: bindings",
+        len(pool._bindings),
+        "registry",
+        len(pool.registry.all()),  # pylint: disable=protected-access
+        "acquired",
+        len(fake.acquired),
+        "released",
+        len(fake.released),
+    )
     assert len(fake.acquired) == 5 and len(fake.released) == 5
     assert pool._bindings == {}  # pylint: disable=protected-access
     assert [e for e in pool.registry.all() if e.kind == KIND_BINDING] == []
@@ -416,27 +475,35 @@ class _BusyOnceFake(LspFake):
     async def release_session(self, session_id, lease_id=None):
         if session_id not in self.refused:
             self.refused.append(session_id)
-            resp = httpx.Response(409, json={"error": "session_busy", "detail": "busy",
-                                             "state": "unchanged", "retry": "after_seconds",
-                                             "retry_after_s": 1},
-                                  request=httpx.Request("POST", "http://t"))
+            resp = httpx.Response(
+                409,
+                json={
+                    "error": "session_busy",
+                    "detail": "busy",
+                    "state": "unchanged",
+                    "retry": "after_seconds",
+                    "retry_after_s": 1,
+                },
+                request=httpx.Request("POST", "http://t"),
+            )
             raise httpx.HTTPStatusError("409", request=resp.request, response=resp)
         return await super().release_session(session_id, lease_id)
 
 
-def test_d2_a_busy_session_of_an_ended_connection_is_closed_once_free(tmp_path, lsp,
-                                                                      monkeypatch):
+def test_d2_a_busy_session_of_an_ended_connection_is_closed_once_free(tmp_path, lsp, monkeypatch):
     """The connection ends while its session still runs an operation: the release is refused
     (409); the session is closed once the server accepts, and the pool forgets it at once."""
     from mcp.shared.memory import (  # pylint: disable=import-outside-toplevel
         create_connected_server_and_client_session,
     )
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, _ = lsp
     fake = _BusyOnceFake()
     pool._client = fake  # pylint: disable=protected-access
     try:
         from mcp_servers.common import connections  # pylint: disable=import-outside-toplevel
+
         monkeypatch.setattr(connections, "RETRY_EVERY_S", 0.01)
     except ImportError:  # before the fix: no such module (the test then fails on its asserts)
         pass
@@ -478,9 +545,11 @@ def test_d2_stepwise_connection_that_ends_closes_its_theory_session():
         create_connected_server_and_client_session,
     )
     from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
+
     fake, saved = _StepwiseFake(), sw.pool._client  # pylint: disable=protected-access
     sw.pool._client = fake  # pylint: disable=protected-access
     try:
+
         async def run():
             async with create_connected_server_and_client_session(sw.mcp) as c:
                 r = await c.call_tool("enter_theory", {"name": "T"})
@@ -502,6 +571,7 @@ def _two_connections_with_idle_files(tmp_path, pool):
     """Agents A and B of one LSP process (fake contexts, as in the A5 test), each with one
     open file that has been idle for five minutes."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     a_conn, b_conn = _Conn(), _Conn()
     a_file, b_file = _thy(tmp_path, "OnlyA"), _thy(tmp_path, "OnlyB")
     _call(lsp_app.isabelle_open(file_path=a_file, ctx=a_conn))
@@ -524,12 +594,16 @@ def test_d4_multi_attempt_memory_503_advises_on_the_callers_own_sessions(tmp_pat
     advice covers the calling connection's sessions only (A's idle file is not B's to
     release), and the memory-failure streak is the caller's own."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp
     a_conn, b_conn, b_file = _two_connections_with_idle_files(tmp_path, pool)
     fake.fail_create_503 = True
     _call(lsp_app.isabelle_run_code(chunk="lemma c: True by simp", ctx=a_conn))  # A fails too
-    (cand,) = _call(lsp_app.isabelle_multi_attempt(
-        file_path=b_file, line=2, candidates=["lemma b: True by simp"], ctx=b_conn))
+    (cand,) = _call(
+        lsp_app.isabelle_multi_attempt(
+            file_path=b_file, line=2, candidates=["lemma b: True by simp"], ctx=b_conn
+        )
+    )
     print("D4 multi_attempt 503:", cand["your_sessions"], cand["advice"])
     _own_advice_only(cand)
 
@@ -537,6 +611,7 @@ def test_d4_multi_attempt_memory_503_advises_on_the_callers_own_sessions(tmp_pat
 def test_d4_run_code_memory_503_advises_on_the_callers_own_sessions(tmp_path, lsp):
     """The same for isabelle_run_code (a scratch create refused for memory)."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp
     a_conn, b_conn, _ = _two_connections_with_idle_files(tmp_path, pool)
     fake.fail_create_503 = True
@@ -553,18 +628,32 @@ def test_d4_every_connection_lists_and_may_close_the_shared_scratch_sessions(tmp
     connection's isabelle_release_idle closes it while it is idle."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp import memory_tools  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp
     a_conn, b_conn, _ = _two_connections_with_idle_files(tmp_path, pool)
     assert _call(lsp_app.isabelle_run_code(chunk="lemma c: True by simp", ctx=a_conn))["success"]
-    listed = {name: [(s["kind"], s["for"]) for s in _call(
-        memory_tools.isabelle_list_sessions(ctx=conn))["sessions"]]
-        for name, conn in (("A", a_conn), ("B", b_conn))}
+    listed = {
+        name: [
+            (s["kind"], s["for"])
+            for s in _call(memory_tools.isabelle_list_sessions(ctx=conn))["sessions"]
+        ]
+        for name, conn in (("A", a_conn), ("B", b_conn))
+    }
     print("D4 listings:", listed)
-    assert sorted(listed["A"]) == [("binding", "file OnlyA.thy"), ("scratch", "scratch default/plain")]
-    assert sorted(listed["B"]) == [("binding", "file OnlyB.thy"), ("scratch", "scratch default/plain")]
+    assert sorted(listed["A"]) == [
+        ("binding", "file OnlyA.thy"),
+        ("scratch", "scratch default/plain"),
+    ]
+    assert sorted(listed["B"]) == [
+        ("binding", "file OnlyB.thy"),
+        ("scratch", "scratch default/plain"),
+    ]
     fake.fail_create_503 = True  # B's next scratch context is new: its create is refused
-    out = _call(lsp_app.isabelle_run_code(chunk="lemma d: True by simp", imports=["Complex_Main"],
-                                          ctx=b_conn))
+    out = _call(
+        lsp_app.isabelle_run_code(
+            chunk="lemma d: True by simp", imports=["Complex_Main"], ctx=b_conn
+        )
+    )
     assert "scratch default/plain" in json.dumps(out["advice"])
     rel = _call(memory_tools.isabelle_release_idle(ctx=b_conn))
     assert rel["scratch_closed"] == 1 and len(fake.closed) == 1

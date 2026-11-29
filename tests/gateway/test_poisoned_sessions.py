@@ -30,8 +30,9 @@ from server.app.sessions.session_class import MemoryAwareSession
 from tests.memory.test_memory_api import LEASE, SID, _Backend, _Manager
 from tests.memory.test_memory_api import api  # noqa: F401  pylint: disable=unused-import
 
-CLEAN = SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: '["ok"]',
-                        total_output=lambda: "")
+CLEAN = SimpleNamespace(
+    messages_json=lambda: "[]", statuses_json=lambda: '["ok"]', total_output=lambda: ""
+)
 
 
 class _ReadPoisons(MemoryAwareSession):
@@ -46,9 +47,16 @@ class _ReadPoisons(MemoryAwareSession):
 
 
 def _session(cls: Any = _ReadPoisons, sid: str = SID) -> Any:
-    s = cls(session_id=uuid.UUID(sid), session_theories=[], loaded_theories=["x"],
-            dependency_key="k", wrapper_theory=None, session_field="HOL", backend=_Backend(),
-            task_group="default")
+    s = cls(
+        session_id=uuid.UUID(sid),
+        session_theories=[],
+        loaded_theories=["x"],
+        dependency_key="k",
+        wrapper_theory=None,
+        session_field="HOL",
+        backend=_Backend(),
+        task_group="default",
+    )
     s.entered_thy = "T"
     return s
 
@@ -60,10 +68,13 @@ def test_ir23_a_poisoned_post_step_read_raises_session_poisoned() -> None:
 
 def test_ir23_the_route_discards_the_session_on_that_call(api: Any) -> None:  # noqa: F811
     mgr = _Manager(_session())
-    r = api(mgr).post(f"/api/v1/sessions/{SID}/commands", json={"command": "lemma x: True"},
-                      headers=LEASE)
+    r = api(mgr).post(
+        f"/api/v1/sessions/{SID}/commands", json={"command": "lemma x: True"}, headers=LEASE
+    )
     body = r.json()  # the memory hook sees the poisoning now: its answer, as for a dead prover
-    assert body.get("error_kind") == ERROR_KIND_SESSION_POISONED and body["success"] is False, r.text
+    assert body.get("error_kind") == ERROR_KIND_SESSION_POISONED and body["success"] is False, (
+        r.text
+    )
     assert mgr.discarded  # on this call (before: 500, and discarded only on the next call)
 
 
@@ -88,12 +99,13 @@ def test_ir29_a_poisoned_session_is_never_handed_out_again() -> None:
     assert got is healthy and not poisoned.leased
 
 
-def test_ir29_the_sweep_discards_a_released_poisoned_session(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ir29_the_sweep_discards_a_released_poisoned_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     s = _session(MemoryAwareSession)
     s.poisoned = True
     seen: List[str] = []
-    monkeypatch.setattr(sweep, "discard_state_unknown",
-                        lambda sess, m, why: seen.append(why))
+    monkeypatch.setattr(sweep, "discard_state_unknown", lambda sess, m, why: seen.append(why))
     asyncio.run(_manager(s).sweep.cleanup_once())
     assert seen == ["poisoned and released"]
 
@@ -116,9 +128,15 @@ def test_ir29_releasing_a_poisoned_session_discards_it(api: Any) -> None:  # noq
 def test_the_fill_job_names_a_poisoning(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.fill.test_fill_job import _cmd, _run_job, _Session  # pylint: disable=import-outside-toplevel
 
-    monkeypatch.setattr(fill_sorries, "run_with_memory_hooks",
-                        lambda call, sess, mgr: (None, ERROR_KIND_SESSION_POISONED))
-    _, job = _run_job(_Session({}), [_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=12)],
-                      "lemma a: A sorry\n")
+    monkeypatch.setattr(
+        fill_sorries,
+        "run_with_memory_hooks",
+        lambda call, sess, mgr: (None, ERROR_KIND_SESSION_POISONED),
+    )
+    _, job = _run_job(
+        _Session({}), [_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=12)], "lemma a: A sorry\n"
+    )
     row = job.to_dict()["results"][0]
-    assert ERROR_KIND_SESSION_POISONED in job.error and row["outcome"] == "error"  # a sentence (G19)
+    assert (
+        ERROR_KIND_SESSION_POISONED in job.error and row["outcome"] == "error"
+    )  # a sentence (G19)

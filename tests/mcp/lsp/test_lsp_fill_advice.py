@@ -27,17 +27,37 @@ def test_the_lsp_advice_names_the_sorry_lemmas():
     """(The job's own proofs, ``depends_on``, went in the replacement round: no row waits on
     another row.)"""
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+
     rows = [
         {"index": 4, "line": 3, "outcome": "none", "method": None, "reason": None, "rests_on": []},
-        {"index": 9, "line": 5, "outcome": RESTS, "method": None, "rests_on": ["m2_false"],
-         "reason": "sledgehammer found a proof (using m2_false by auto) that rests on m2_false, which "
-                   "still contains sorry; it is not used"},
-        {"index": 12, "line": 7, "outcome": "proved", "method": "by simp", "reason": None,
-         "rests_on": []},
+        {
+            "index": 9,
+            "line": 5,
+            "outcome": RESTS,
+            "method": None,
+            "rests_on": ["m2_false"],
+            "reason": "sledgehammer found a proof (using m2_false by auto) that rests on m2_false, which "
+            "still contains sorry; it is not used",
+        },
+        {
+            "index": 12,
+            "line": 7,
+            "outcome": "proved",
+            "method": "by simp",
+            "reason": None,
+            "rests_on": [],
+        },
     ]
     for row in rows:  # the fifth fix round's C3 fields: each row was tried, nothing was cut
         row.update(tried=True, cut_by=None)
-    body = {"status": "done", "n": 3, "filled": 1, "results": rows, "patched_text": "", "error": None}
+    body = {
+        "status": "done",
+        "n": 3,
+        "filled": 1,
+        "results": rows,
+        "patched_text": "",
+        "error": None,
+    }
     out = fill_tools.shape(body, continuing=False)
     text = " ".join(out["advice"])
     assert "[5]" in text and "m2_false" in text and "not used" in text
@@ -52,16 +72,31 @@ def test_the_lsp_advice_names_the_sorry_lemmas():
 # B5 section: ``FillJobs`` with the real tier-aware slots, a fake session that answers from
 # tables). No Isabelle, no server.
 
+
 def test_c2_the_lsp_advises_calling_again_for_work_the_budget_cut() -> None:
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+
     tried = {"tried": True, "cut_by": None}  # C3 (fifth round)
-    body = {"status": "done", "n": 3, "done": 3, "filled": 1, "patched_text": "…", "results": [
-        {"line": 2, "outcome": "proved", "method": "by simp", "reason": None, **tried},
-        {"line": 5, "outcome": "none", "method": None, "stage": "split",
-         "reason": "split into 2 leaves: 1 tried, none proved; 1 not tried (max_total_s ran out)",
-         **tried, "cut_by": "max_total_s"},  # the field the LSP reads, not the reason's words
-        {"line": 8, "outcome": "none", "method": None, "reason": None, **tried},
-    ]}
+    body = {
+        "status": "done",
+        "n": 3,
+        "done": 3,
+        "filled": 1,
+        "patched_text": "…",
+        "results": [
+            {"line": 2, "outcome": "proved", "method": "by simp", "reason": None, **tried},
+            {
+                "line": 5,
+                "outcome": "none",
+                "method": None,
+                "stage": "split",
+                "reason": "split into 2 leaves: 1 tried, none proved; 1 not tried (max_total_s ran out)",
+                **tried,
+                "cut_by": "max_total_s",
+            },  # the field the LSP reads, not the reason's words
+            {"line": 8, "outcome": "none", "method": None, "reason": None, **tried},
+        ],
+    }
     advice = " ".join(fill_tools.shape(body, continuing=False)["advice"])
     print("\nC2 LSP advice:", advice)
     assert "prove by hand): line(s) [8]" in advice  # only the row that was tried and failed
@@ -79,11 +114,33 @@ def test_c2_the_lsp_advises_calling_again_for_work_the_budget_cut() -> None:
 
 def test_endmcp9_1_a_lemma_proved_on_eval_is_named_with_its_oracle() -> None:
     fill_advice = _lsp()
-    lemmas = [{"name": "ev", "line": 2, "verdict": "proved", "cause": None, "rests_on": [], "sorry_lines": [],
-               "oracles": ["holds_by_evaluation"], "error": None},
-              {"name": "c", "line": 4, "verdict": "proved", "cause": None, "rests_on": [], "sorry_lines": [],
-               "oracles": [], "error": None}]
-    body = {"status": "done", "lemmas": lemmas, "final_check": {"status": "confirmed", "cause": None}}
+    lemmas = [
+        {
+            "name": "ev",
+            "line": 2,
+            "verdict": "proved",
+            "cause": None,
+            "rests_on": [],
+            "sorry_lines": [],
+            "oracles": ["holds_by_evaluation"],
+            "error": None,
+        },
+        {
+            "name": "c",
+            "line": 4,
+            "verdict": "proved",
+            "cause": None,
+            "rests_on": [],
+            "sorry_lines": [],
+            "oracles": [],
+            "error": None,
+        },
+    ]
+    body = {
+        "status": "done",
+        "lemmas": lemmas,
+        "final_check": {"status": "confirmed", "cause": None},
+    }
     said = " ".join(fill_advice._lemma_advice(body, body["final_check"])[0])  # pylint: disable=protected-access
     assert "no oracle" not in said
     assert "holds_by_evaluation" in said and "`ev` (line 2" in said and "`c` (line 4)" in said
@@ -92,6 +149,7 @@ def test_endmcp9_1_a_lemma_proved_on_eval_is_named_with_its_oracle() -> None:
 def test_endmcp9_1_the_fill_tool_text_does_not_say_no_oracle() -> None:
     _lsp()
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+
     src = " ".join(open(fill_tools.__file__, encoding="utf-8").read().split())
     assert "no sorry and no oracle in its record" not in src, "the description contradicts D3"
 
@@ -128,28 +186,102 @@ def test_close5_a_split_leaf_resting_on_a_target_this_job_proved_gets_the_d2_lin
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
 
     def row(line: int, outcome: str, **kw: Any) -> Any:
-        r = {"index": line + 10, "line": line, "outcome": outcome, "method": None, "reason": None, "rests_on": [],
-             "tried": True, "cut_by": None, "confirmed": True, "stage": "hammer", "goal": None, "shape": None,
-             "split": None, "nitpick": None, "leaves": None, "per_subgoal": []}
+        r = {
+            "index": line + 10,
+            "line": line,
+            "outcome": outcome,
+            "method": None,
+            "reason": None,
+            "rests_on": [],
+            "tried": True,
+            "cut_by": None,
+            "confirmed": True,
+            "stage": "hammer",
+            "goal": None,
+            "shape": None,
+            "split": None,
+            "nitpick": None,
+            "leaves": None,
+            "per_subgoal": [],
+        }
         r.update(kw)
         return r
 
-    leaves = [{"leaf": 1, "outcome": "proved", "method": "by simp", "rests_on": [], "tried": True, "cut_by": None,
-               "confirmed": True},
-              {"leaf": 2, "outcome": "rests_on_sorry", "method": None, "rests_on": ["a"],
-               "reason": "it rests on a, which still contains sorry", "tried": True, "cut_by": None,
-               "confirmed": None}]
-    rows = [row(1, "proved", method="by simp", stage="try0"),
-            row(3, "split", method="apply (intro conjI)\nsubgoal by simp\nsubgoal sorry\ndone", stage="split",
-                split={"k": 2, "proved": 1}, leaves=leaves, reason="split into 2 leaves, 1 proved")]
-    lemmas = [{"name": "a", "line": 1, "verdict": "proved", "cause": None, "rests_on": [], "sorry_lines": [],
-               "oracles": [], "error": None},
-              {"name": "c", "line": 3, "verdict": "rests_on_sorry", "cause": None, "rests_on": [],
-               "sorry_lines": [5], "oracles": [], "error": None}]
-    body = {"status": "done", "n": 2, "done": 2, "filled": 1, "results": rows, "lemmas": lemmas,
-            "patched_text": "t", "error": None, "stopped_by": None, "stopping": False,
-            "final_check": {"status": "confirmed", "loads": 1, "reason": None, "cause": None,
-                            "document_holds_patched_text": True, "note": None}}
+    leaves = [
+        {
+            "leaf": 1,
+            "outcome": "proved",
+            "method": "by simp",
+            "rests_on": [],
+            "tried": True,
+            "cut_by": None,
+            "confirmed": True,
+        },
+        {
+            "leaf": 2,
+            "outcome": "rests_on_sorry",
+            "method": None,
+            "rests_on": ["a"],
+            "reason": "it rests on a, which still contains sorry",
+            "tried": True,
+            "cut_by": None,
+            "confirmed": None,
+        },
+    ]
+    rows = [
+        row(1, "proved", method="by simp", stage="try0"),
+        row(
+            3,
+            "split",
+            method="apply (intro conjI)\nsubgoal by simp\nsubgoal sorry\ndone",
+            stage="split",
+            split={"k": 2, "proved": 1},
+            leaves=leaves,
+            reason="split into 2 leaves, 1 proved",
+        ),
+    ]
+    lemmas = [
+        {
+            "name": "a",
+            "line": 1,
+            "verdict": "proved",
+            "cause": None,
+            "rests_on": [],
+            "sorry_lines": [],
+            "oracles": [],
+            "error": None,
+        },
+        {
+            "name": "c",
+            "line": 3,
+            "verdict": "rests_on_sorry",
+            "cause": None,
+            "rests_on": [],
+            "sorry_lines": [5],
+            "oracles": [],
+            "error": None,
+        },
+    ]
+    body = {
+        "status": "done",
+        "n": 2,
+        "done": 2,
+        "filled": 1,
+        "results": rows,
+        "lemmas": lemmas,
+        "patched_text": "t",
+        "error": None,
+        "stopped_by": None,
+        "stopping": False,
+        "final_check": {
+            "status": "confirmed",
+            "loads": 1,
+            "reason": None,
+            "cause": None,
+            "document_holds_patched_text": True,
+            "note": None,
+        },
+    }
     advice = fill_tools.shape(body, continuing=False)["advice"]
     (line,) = [a for a in advice if "this job proved a" in a]
     assert "3 (leaf 2)" in line
@@ -159,8 +291,10 @@ def test_close5_a_split_leaf_resting_on_a_target_this_job_proved_gets_the_d2_lin
 # (SORRY3-8), not more. (Its A2 tests, the line for the job's dependent proofs the final check did
 # not confirm, went with that rule in the replacement round: no row waits on another row.)
 
+
 def test_the_docs_claim_no_more_than_the_check_holds():
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+
     doc = fill_tools.isabelle_fill_sorries.__doc__ or ""
     assert "No sorry is proved from a lemma that still contains" not in doc  # SORRY3-8
     assert "final check" in doc and "confirmed" in doc

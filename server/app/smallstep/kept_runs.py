@@ -27,8 +27,9 @@ def note_load(session: Any, sync_used: bool, report: Dict[str, Any]) -> None:
     kept = sync_used and bool(report.get("timed_out"))
     if kept and session.background_since is None:
         session.background_since = time.time()
-        logger.warning("kept run started session_id=%s (bound %.0f s)", session.session_id,
-                       Timeouts.KEEP_MAX_S)
+        logger.warning(
+            "kept run started session_id=%s (bound %.0f s)", session.session_id, Timeouts.KEEP_MAX_S
+        )
     elif not kept and session.background_since is not None:
         logger.info("kept run cleared by a settled load session_id=%s", session.session_id)
         session.background_since = None
@@ -56,7 +57,8 @@ def stop_kept_run(session: Any) -> bool:
         return False
     settled = session._call_backend(  # pylint: disable=protected-access
         lambda: bool(session.backend.raw.node_settled(budgets.SETTLED_CHECK_MS)),
-        timeout=budgets.SETTLED_CHECK_MS / 1000 + Timeouts.BACKEND_GRACE_S)
+        timeout=budgets.SETTLED_CHECK_MS / 1000 + Timeouts.BACKEND_GRACE_S,
+    )
     if settled:
         session.background_since = None
         logger.info("kept run finished by itself session_id=%s; nothing reset", session.session_id)
@@ -66,7 +68,11 @@ def stop_kept_run(session: Any) -> bool:
     session.background_since = None
     session.fresh_reason = (  # the reason only: each answer words its own end
         f"the previous document's kept run outlived ISABELLE_KEEP_MAX_S "
-        f"({Timeouts.KEEP_MAX_S:.0f} s), so the server reset the document")
-    logger.warning("kept run stopped by a reset session_id=%s after %.0f s",
-                   session.session_id, time.time() - since)
+        f"({Timeouts.KEEP_MAX_S:.0f} s), so the server reset the document"
+    )
+    logger.warning(
+        "kept run stopped by a reset session_id=%s after %.0f s",
+        session.session_id,
+        time.time() - since,
+    )
     return True

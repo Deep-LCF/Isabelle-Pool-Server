@@ -1,4 +1,5 @@
 """Heap pool (verified per-project heaps) and the stateless header parser."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -8,7 +9,10 @@ from ._base import HEAP_GROUPS_URL, HEAPS_URL, ClientBase, raise_for_answer
 
 class HeapsMixin(ClientBase):
     async def heap_build(
-        self, task_group: str, project: str, session_name: str | None = None,
+        self,
+        task_group: str,
+        project: str,
+        session_name: str | None = None,
     ) -> dict[str, Any]:
         """Build/rebuild the verified heap for (task_group, project)."""
         payload: dict[str, Any] = {"task_group": task_group, "project": project}

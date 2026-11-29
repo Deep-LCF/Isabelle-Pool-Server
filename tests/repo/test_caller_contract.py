@@ -33,8 +33,15 @@ def _subclasses(base: Type[Any]) -> Iterator[Type[Any]]:
         yield from _subclasses(sub)
 
 
-ERROR_CLASSES = sorted({c for b in (SessionError, HeapPoolError) for c in [b, *_subclasses(b)]
-                        if c.__module__.startswith("server.")}, key=lambda c: c.__name__)
+ERROR_CLASSES = sorted(
+    {
+        c
+        for b in (SessionError, HeapPoolError)
+        for c in [b, *_subclasses(b)]
+        if c.__module__.startswith("server.")
+    },
+    key=lambda c: c.__name__,
+)
 
 
 @pytest.mark.parametrize("cls", ERROR_CLASSES, ids=lambda c: c.__name__)
@@ -72,8 +79,11 @@ def test_every_error_answers_with_the_four_fields(cls: Type[Any]) -> None:
 
 
 def test_a_strict_refusal_says_the_state_it_left() -> None:
-    for state, words in ((State.UNCHANGED, "nothing ran"), (State.ROLLED_BACK, "rolled back"),
-                         (State.RESET, "was reset")):
+    for state, words in (
+        (State.UNCHANGED, "nothing ran"),
+        (State.ROLLED_BACK, "rolled back"),
+        (State.RESET, "was reset"),
+    ):
         exc = errors.StrictRefused(["line 1: `eval`"], state)
         assert exc.state is state and words in str(exc) and "S3f" not in str(exc)
 
@@ -100,22 +110,33 @@ def test_no_failure_answer_is_built_by_hand() -> None:
                 bad.append(f"{where}: HTTPException (raise a typed error or Refused instead)")
             if name == "JSONResponse":
                 status = next((k.value for k in call.keywords if k.arg == "status_code"), None)
-                if status is not None and not (isinstance(status, ast.Constant)
-                                               and isinstance(status.value, int)
-                                               and status.value < 400):
-                    bad.append(f"{where}: JSONResponse with a failure status (use failure_response)")
+                if status is not None and not (
+                    isinstance(status, ast.Constant)
+                    and isinstance(status.value, int)
+                    and status.value < 400
+                ):
+                    bad.append(
+                        f"{where}: JSONResponse with a failure status (use failure_response)"
+                    )
     assert not bad, "\n".join(bad)
 
 
 @pytest.fixture
 def client() -> Iterator[TestClient]:
     from server.app.main import app  # pylint: disable=import-outside-toplevel
-    yield TestClient(app, raise_server_exceptions=False)  # no `with`: the lifespan (gateway) stays off
+
+    yield TestClient(
+        app, raise_server_exceptions=False
+    )  # no `with`: the lifespan (gateway) stays off
 
 
 def test_starlette_and_validation_answers_have_the_four_fields(client: TestClient) -> None:
-    for r in (client.get("/api/v1/no_such_route"),
-              client.post("/api/v1/parse_theory_header", json={"no": "text"})):
+    for r in (
+        client.get("/api/v1/no_such_route"),
+        client.post("/api/v1/parse_theory_header", json={"no": "text"}),
+    ):
         body = r.json()
-        assert r.status_code in (404, 422) and {"error", "detail", "state", "retry"} <= set(body), body
+        assert r.status_code in (404, 422) and {"error", "detail", "state", "retry"} <= set(body), (
+            body
+        )
         assert body["state"] == "unchanged"

@@ -71,8 +71,11 @@ def kill_pending(pid: int) -> Optional[bool]:
     or ``ShdPnd``, the process's); None when the file or one of the masks cannot be read."""
     try:
         with open(f"{PROC_ROOT}/{pid}/status", "r", encoding="utf-8") as fh:
-            masks = [int(v, 16) for k, _, v in (ln.partition(":") for ln in fh)
-                     if k in ("SigPnd", "ShdPnd")]
+            masks = [
+                int(v, 16)
+                for k, _, v in (ln.partition(":") for ln in fh)
+                if k in ("SigPnd", "ShdPnd")
+            ]
     except (OSError, ValueError):
         return None
     return any(m & SIGKILL_BIT for m in masks) if len(masks) == 2 else None
@@ -85,8 +88,12 @@ def proc_running(pid: int, starttime: Optional[int]) -> bool:
     process seen running after the count was read was not yet the victim of a kill that count
     holds. Unreadable: False (no sighting)."""
     found = stat(pid)
-    if (found is None or (starttime is not None and found.starttime != starttime)
-            or found.state in ENDED_STATES or found.flags & PF_EXITING):
+    if (
+        found is None
+        or (starttime is not None and found.starttime != starttime)
+        or found.state in ENDED_STATES
+        or found.flags & PF_EXITING
+    ):
         return False
     return kill_pending(pid) is False
 

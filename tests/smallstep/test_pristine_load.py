@@ -9,6 +9,7 @@ resets as they are: a new lease's owed clean start, the strict resets, the kept-
 Scala session cache's resets. A prover found dead is judged by the memory hooks as before.
 
 The fakes run every job inline, as a healthy ``ThreadedBackend`` does."""
+
 from __future__ import annotations
 
 import concurrent.futures
@@ -30,8 +31,10 @@ from tests.memory.test_memory_api import FACTS, api  # noqa: F401  (fixture)
 DOC = "theory Foo imports Main begin\nlemma True by simp\nend"
 DOC2 = "theory Foo imports Main begin\nlemma True by simp\nlemma True by simp\nend"
 OTHER = "theory Bar imports Main begin\nend"
-REPORT = ('{"timed_out": false, "success": true, "proof_open": false, "pending_qed": false, '
-          '"used_sorry": false, "elapsed_ms": 1, "commands": []}')
+REPORT = (
+    '{"timed_out": false, "success": true, "proof_open": false, "pending_qed": false, '
+    '"used_sorry": false, "elapsed_ms": 1, "commands": []}'
+)
 
 
 class _Result:
@@ -126,10 +129,16 @@ class _Raw:
 
         def method(*_a: Any) -> Any:
             self._call(name)
-            if name in ("command_at_line", "goals_at_line", "hover_at", "definition_at",
-                        "sledgehammer_at"):
+            if name in (
+                "command_at_line",
+                "goals_at_line",
+                "hover_at",
+                "definition_at",
+                "sledgehammer_at",
+            ):
                 return '{"found": false, "error": "no theory entered"}'
             return _Result()
+
         return method
 
 
@@ -155,11 +164,13 @@ class _Backend:
 
 
 def _session(cls: Any = _Isabelle_Session) -> Any:
-    return cls(session_id=uuid.uuid4(), session_theories=[], session_field="HOL",
-               backend=_Backend())
+    return cls(
+        session_id=uuid.uuid4(), session_theories=[], session_field="HOL", backend=_Backend()
+    )
 
 
 # ---- the skip ------------------------------------------------------------------------------------
+
 
 @pytest.mark.parametrize("report", [True, False])
 def test_a_fresh_sessions_first_load_does_not_reset(report: bool) -> None:
@@ -172,8 +183,9 @@ def test_a_fresh_sessions_first_load_does_not_reset(report: bool) -> None:
     assert s.command_history[-1]["type"] == "document_load"
 
 
-@pytest.mark.parametrize("second, report", [(DOC2, False), (OTHER, True)],
-                         ids=["report_false", "theory_name_change"])
+@pytest.mark.parametrize(
+    "second, report", [(DOC2, False), (OTHER, True)], ids=["report_false", "theory_name_change"]
+)
 def test_a_second_load_resets(second: str, report: bool) -> None:
     s = _session()
     s.load_document(DOC, report=report)
@@ -262,6 +274,7 @@ def test_a_load_that_failed_after_the_skip_resets_the_next_time() -> None:
 
 # ---- a reset makes the backend pristine again ----------------------------------------------------
 
+
 def test_after_a_reset_the_next_load_skips_its_own() -> None:
     s = _session()
     s.load_document(DOC, report=False)
@@ -294,6 +307,7 @@ def test_a_reset_that_never_ran_leaves_the_backend_used(monkeypatch: pytest.Monk
 
 # ---- the other resets stay -------------------------------------------------------------------------
 
+
 def test_an_owed_clean_start_still_resets_a_pristine_backend() -> None:
     """A new lease's clean start keeps its reset: the load settles it by resetting."""
     s = _session()
@@ -320,6 +334,7 @@ def test_the_session_cache_keeps_every_reset(monkeypatch: pytest.MonkeyPatch) ->
 
 # ---- the prover's memory facts ----------------------------------------------------------------------
 
+
 def test_the_skip_keeps_the_provers_pid_and_a_reset_forgets_it() -> None:
     s = _session(MemoryAwareSession)
     s.prover.record_pid("4242")
@@ -330,6 +345,7 @@ def test_the_skip_keeps_the_provers_pid_and_a_reset_forgets_it() -> None:
 
 
 # ---- a dead prover -----------------------------------------------------------------------------------
+
 
 class _World(W.World):
     """The fake JVM with the calls of a whole-document load; they fail on a dead prover."""
@@ -354,8 +370,9 @@ TEXT = "theory T imports Main begin\nend\n"
 
 
 @pytest.mark.parametrize("pid_known", [True, False], ids=["pid_known", "pid_unknown"])
-def test_a_pristine_prover_that_died_is_judged_not_hidden(api: Any, monkeypatch: Any,
-                                                          pid_known: bool) -> None:
+def test_a_pristine_prover_that_died_is_judged_not_hidden(
+    api: Any, monkeypatch: Any, pid_known: bool
+) -> None:
     """The skip starts no new prover, so a prover that died before the first load is found by
     the memory hooks (its pid gone before the call; else the phase after the call failed) and
     judged; a reset would have replaced it."""

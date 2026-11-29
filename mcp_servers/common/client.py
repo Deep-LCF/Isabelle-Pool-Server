@@ -1,4 +1,5 @@
 """Gym-client plumbing shared by both MCP pools."""
+
 from __future__ import annotations
 
 import asyncio
@@ -37,8 +38,9 @@ class GymPool:
         if self._client is None:
             async with self._client_lock:
                 if self._client is None:
-                    self._client = PoolAsyncClient(self._gym_url, timeout=self._http_timeout,
-                                                   uds=self._uds or None)
+                    self._client = PoolAsyncClient(
+                        self._gym_url, timeout=self._http_timeout, uds=self._uds or None
+                    )
         return self._client
 
 
@@ -49,8 +51,11 @@ def is_not_found(exc: BaseException) -> bool:
     """True for a 404 that says the SESSION is gone (closed, evicted, discarded). A 404 about
     something else (no report yet, no fill job, no heap) is not: rebinding would not help, and
     it would churn a live session."""
-    if not (isinstance(exc, httpx.HTTPStatusError) and exc.response is not None
-            and exc.response.status_code == 404):
+    if not (
+        isinstance(exc, httpx.HTTPStatusError)
+        and exc.response is not None
+        and exc.response.status_code == 404
+    ):
         return False
     try:
         body = exc.response.json()

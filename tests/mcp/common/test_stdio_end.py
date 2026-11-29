@@ -51,6 +51,7 @@ def _err(status: int, body: dict, method: str = "PUT") -> httpx.HTTPStatusError:
 def _doc():
     """The LSP process's own pool with a DocFake; emptied again after the test."""
     from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp_server.pool, DocFake()
     saved = pool._client  # pylint: disable=protected-access
     pool._client = fake  # pylint: disable=protected-access
@@ -61,10 +62,15 @@ def _doc():
 
 
 # ---------------------------------------------------------------------------- A8 (MCP2-2)
-OOM_RESET = {"error": "memory_pressure", "state": "reset", "retry": "unknown",
-             "detail": "a document load ran out of memory: Out of memory; the document was "
-                       "reset: it is empty now",
-             "memory_state": "warning", "memory": {}}
+OOM_RESET = {
+    "error": "memory_pressure",
+    "state": "reset",
+    "retry": "unknown",
+    "detail": "a document load ran out of memory: Out of memory; the document was "
+    "reset: it is empty now",
+    "memory_state": "warning",
+    "memory": {},
+}
 
 
 class _FailingLoadFake(DocFake):
@@ -81,8 +87,9 @@ class _FailingLoadFake(DocFake):
     async def load_document(self, session_id, text, **kw):
         if text == self.bad_text:
             exc = self.failure()
-            state = (exc.response.json().get("state")
-                     if isinstance(exc, httpx.HTTPStatusError) else None)
+            state = (
+                exc.response.json().get("state") if isinstance(exc, httpx.HTTPStatusError) else None
+            )
             if state == "reset":
                 self.doc[session_id] = ""
             elif state is None:  # the answer was lost: the server did load it
@@ -96,6 +103,7 @@ def _revert_after_failed_load(tmp_path, pool, fake):
     The first answer, the number of loads after the revert, the read's document and the
     server's document."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     f = _thy(tmp_path, "Oom")
     with open(f, encoding="utf-8") as fh:
         t1 = fh.read()
@@ -124,19 +132,39 @@ def test_a8_a_load_reset_by_a_memory_error_makes_the_next_call_load_again(tmp_pa
     fake = _FailingLoadFake(lambda: _err(503, OOM_RESET))
     pool._client = fake  # pylint: disable=protected-access
     first, loads, shown, server_doc, t1 = _revert_after_failed_load(tmp_path, pool, fake)
-    print("A8 reset: first", first.get("error"), first.get("state"), "| loads after the revert",
-          loads, "| shown", repr(shown), "| server", repr(server_doc))
+    print(
+        "A8 reset: first",
+        first.get("error"),
+        first.get("state"),
+        "| loads after the revert",
+        loads,
+        "| shown",
+        repr(shown),
+        "| server",
+        repr(server_doc),
+    )
     assert first["error"] == "memory_pressure" and first["state"] == "reset"
     assert loads == 1 and shown == t1 and server_doc == t1
 
 
-@pytest.mark.parametrize("failure", [
-    lambda: _err(503, {**OOM_RESET, "state": "rolled_back"}),
-    lambda: _err(504, {"error": "backend_timeout", "detail": "the wait expired",
-                       "state": "unknown", "retry": "check_state"}),
-    lambda: _err(502, {"detail": "a proxy page, no contract fields"}),
-    lambda: httpx.ReadTimeout("the client's read timed out"),
-], ids=["rolled_back", "unknown", "no_state", "transport_error"])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        lambda: _err(503, {**OOM_RESET, "state": "rolled_back"}),
+        lambda: _err(
+            504,
+            {
+                "error": "backend_timeout",
+                "detail": "the wait expired",
+                "state": "unknown",
+                "retry": "check_state",
+            },
+        ),
+        lambda: _err(502, {"detail": "a proxy page, no contract fields"}),
+        lambda: httpx.ReadTimeout("the client's read timed out"),
+    ],
+    ids=["rolled_back", "unknown", "no_state", "transport_error"],
+)
 def test_a8_a_load_that_may_have_changed_the_document_is_loaded_again(tmp_path, doc, failure):
     """Any failed load whose answer does not say ``state: unchanged`` may have changed the
     document: the binding forgets its text, so the next call loads the file."""
@@ -152,8 +180,9 @@ def test_a8_a_load_refused_with_nothing_changed_keeps_the_cache(tmp_path, doc):
     """A load the server refused with ``state: unchanged`` (an admission refusal, a fill job
     that owns the document) left the document as it was: after the revert, no load runs."""
     pool, _ = doc
-    fake = _FailingLoadFake(lambda: _err(503, {**OOM_RESET, "state": "unchanged",
-                                                "detail": "admitted nothing"}))
+    fake = _FailingLoadFake(
+        lambda: _err(503, {**OOM_RESET, "state": "unchanged", "detail": "admitted nothing"})
+    )
     pool._client = fake  # pylint: disable=protected-access
     first, loads, shown, server_doc, t1 = _revert_after_failed_load(tmp_path, pool, fake)
     assert first["state"] == "unchanged"
@@ -168,8 +197,11 @@ needs_posix = pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals"
 
 
 def _child_env() -> dict:
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("ISABELLE_MCP_TRANSPORT", "ISABELLE_MCP_LSP_TRANSPORT")}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("ISABELLE_MCP_TRANSPORT", "ISABELLE_MCP_LSP_TRANSPORT")
+    }
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     return env
 
@@ -190,9 +222,11 @@ async def _sdk_session_then_end(server: str, busy_s: float, tool: str, args: dic
         StdioServerParameters,
         stdio_client,
     )
+
     log, err = tmp_path / "child.log", tmp_path / "child.err"
-    params = StdioServerParameters(command=sys.executable,
-                                   args=[CHILD, server, str(log), str(busy_s)], env=_child_env())
+    params = StdioServerParameters(
+        command=sys.executable, args=[CHILD, server, str(log), str(busy_s)], env=_child_env()
+    )
     with open(err, "w", encoding="utf-8") as errlog:
         async with stdio_client(params, errlog=errlog) as (read, write):
             async with ClientSession(read, write) as session:
@@ -207,13 +241,23 @@ async def _raw_session_then_sigterm(server: str, tool: str, args: dict, tmp_path
     StdioMCP.close does so): newline JSON-RPC by hand. The child's log rows, stderr and exit
     code."""
     from mcp.types import LATEST_PROTOCOL_VERSION  # pylint: disable=import-outside-toplevel
+
     log, err = tmp_path / "child.log", tmp_path / "child.err"
     with open(err, "w", encoding="utf-8") as errlog:
         proc = await asyncio.create_subprocess_exec(
-            sys.executable, CHILD, server, str(log), "0", stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE, stderr=errlog, env=_child_env(),
-            start_new_session=True)
+            sys.executable,
+            CHILD,
+            server,
+            str(log),
+            "0",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=errlog,
+            env=_child_env(),
+            start_new_session=True,
+        )
         try:
+
             async def send(msg):
                 proc.stdin.write((json.dumps(msg) + "\n").encode())
                 await proc.stdin.drain()
@@ -226,13 +270,28 @@ async def _raw_session_then_sigterm(server: str, tool: str, args: dict, tmp_path
                     if msg.get("id") == rid:
                         return msg
 
-            await send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-                "protocolVersion": LATEST_PROTOCOL_VERSION, "capabilities": {},
-                "clientInfo": {"name": "e1", "version": "0"}}})
+            await send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": LATEST_PROTOCOL_VERSION,
+                        "capabilities": {},
+                        "clientInfo": {"name": "e1", "version": "0"},
+                    },
+                }
+            )
             await answer(1)
             await send({"jsonrpc": "2.0", "method": "notifications/initialized"})
-            await send({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                        "params": {"name": tool, "arguments": args}})
+            await send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {"name": tool, "arguments": args},
+                }
+            )
             assert "result" in await answer(2)
             proc.send_signal(signal.SIGTERM)  # stdin stays open
             code = await asyncio.wait_for(proc.wait(), 30)
@@ -258,9 +317,17 @@ class _OneBusyFake(DocFake):
     @staticmethod
     def _busy():
         req = httpx.Request("POST", "http://t/api/v1/sessions/s1/release")
-        resp = httpx.Response(409, json={"error": "session_busy", "detail": "busy",
-                                         "state": "unchanged", "retry": "after_seconds",
-                                         "retry_after_s": 5}, request=req)
+        resp = httpx.Response(
+            409,
+            json={
+                "error": "session_busy",
+                "detail": "busy",
+                "state": "unchanged",
+                "retry": "after_seconds",
+                "retry_after_s": 5,
+            },
+            request=req,
+        )
         return httpx.HTTPStatusError("409", request=req, response=resp)
 
     async def release_session(self, session_id, lease_id=None):
@@ -280,6 +347,7 @@ def test_e1_one_busy_file_does_not_hold_back_the_release_of_the_others(tmp_path,
     process ended before it was even offered its release)."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
     from tests.mcp.common.test_connections import _until  # pylint: disable=import-outside-toplevel
+
     pool, _ = doc
     fake = _OneBusyFake()
     pool._client = fake  # pylint: disable=protected-access
@@ -310,8 +378,9 @@ def test_e1_a_session_busy_at_the_end_is_closed_within_the_stdio_clients_grace(t
     close is offered again within the client's grace and accepted, before the client kills the
     process (before the fix the first offer came after 5 s; the process was killed at 2 s)."""
     thy = _thy(tmp_path, "T")
-    rows, err = asyncio.run(_sdk_session_then_end("lsp", 0.3, "isabelle_open",
-                                                  {"file_path": thy}, tmp_path))
+    rows, err = asyncio.run(
+        _sdk_session_then_end("lsp", 0.3, "isabelle_open", {"file_path": thy}, tmp_path)
+    )
     print("E1 busy 0.3 s:", rows)
     assert "release s1: 409 session_busy" in rows
     assert "close s1: ok" in rows, err[-2000:]
@@ -323,8 +392,9 @@ def test_e1_a_session_busy_beyond_the_grace_is_left_to_the_reaper_and_logged(tmp
     process ends. The MCP says so in its log (it stays leased until the server's lease
     reaper), the case the READMEs now describe."""
     thy = _thy(tmp_path, "T")
-    rows, err = asyncio.run(_sdk_session_then_end("lsp", 30.0, "isabelle_open",
-                                                  {"file_path": thy}, tmp_path))
+    rows, err = asyncio.run(
+        _sdk_session_then_end("lsp", 30.0, "isabelle_open", {"file_path": thy}, tmp_path)
+    )
     print("E1 busy 30 s:", rows, err[-600:])
     assert "release s1: 409 session_busy" in rows and "close s1: ok" not in rows
     assert "s1" in err and "lease reaper" in err
@@ -335,8 +405,9 @@ def test_e1_lsp_a_sigterm_with_stdin_open_releases_before_the_process_ends(tmp_p
     """SIGTERM with no stdin EOF ran no release at all: the MCP now releases the file's
     session first, then ends as a SIGTERM would."""
     thy = _thy(tmp_path, "T")
-    rows, err, code = asyncio.run(_raw_session_then_sigterm("lsp", "isabelle_open",
-                                                            {"file_path": thy}, tmp_path))
+    rows, err, code = asyncio.run(
+        _raw_session_then_sigterm("lsp", "isabelle_open", {"file_path": thy}, tmp_path)
+    )
     print("E1 SIGTERM lsp:", rows, code)
     assert "release s1: ok" in rows, err[-2000:]
     assert code == -signal.SIGTERM
@@ -345,8 +416,9 @@ def test_e1_lsp_a_sigterm_with_stdin_open_releases_before_the_process_ends(tmp_p
 @needs_posix
 def test_e1_stepwise_a_sigterm_with_stdin_open_closes_the_theory_first(tmp_path):
     """The same in stepwise: its theory session is closed before the process ends."""
-    rows, err, code = asyncio.run(_raw_session_then_sigterm("stepwise", "enter_theory",
-                                                            {"name": "T"}, tmp_path))
+    rows, err, code = asyncio.run(
+        _raw_session_then_sigterm("stepwise", "enter_theory", {"name": "T"}, tmp_path)
+    )
     print("E1 SIGTERM stepwise:", rows, code)
     assert "close t1: ok" in rows, err[-2000:]
     assert code == -signal.SIGTERM
@@ -362,11 +434,22 @@ IDLE_VARS = ("ISABELLE_MCP_IDLE_RELEASE_S", "ISABELLE_MCP_LSP_IDLE_RELEASE_S")
 def _idle_release_setting(server: str, **env) -> float:
     """``Config.IDLE_RELEASE_S`` of a fresh process with exactly ``env`` for the two vars."""
     import subprocess  # pylint: disable=import-outside-toplevel
+
     full = {k: v for k, v in os.environ.items() if k not in IDLE_VARS}
     full.update(env, PYTHONPATH=REPO, PYTHONDONTWRITEBYTECODE="1")
-    out = subprocess.run([sys.executable, "-c", f"from mcp_servers.{server}.config import Config;"
-                          " print(Config.IDLE_RELEASE_S)"], env=full, cwd=REPO, check=True,
-                         capture_output=True, text=True, timeout=60)
+    out = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            f"from mcp_servers.{server}.config import Config; print(Config.IDLE_RELEASE_S)",
+        ],
+        env=full,
+        cwd=REPO,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     return float(out.stdout.strip())
 
 
@@ -384,6 +467,7 @@ def test_f4_off_releases_nothing_and_starts_no_timer(tmp_path):
     first call starts no timer task."""
     from mcp_servers.common.connections import Connections  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp.config import Config  # pylint: disable=import-outside-toplevel
+
     if any(v in os.environ for v in IDLE_VARS):
         pytest.skip("the idle release is set in this environment")
     released = []
@@ -398,7 +482,7 @@ def test_f4_off_releases_nothing_and_starts_no_timer(tmp_path):
 
     async def run():
         conn = conns.key(object())
-        now[0] += 10 ** 9
+        now[0] += 10**9
         return conn, await conns.release_idle(), conns._timer  # pylint: disable=protected-access
 
     _, swept, timer = asyncio.run(run())
@@ -443,6 +527,7 @@ def test_e2_d1_a_status_without_pass_before_the_read_counts_as_not_pass_one(tmp_
     read on the server, and the answer is fill_in_flight."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
     from tests.mcp.common.test_connections import _start_job  # pylint: disable=import-outside-toplevel
+
     pool, _ = doc
     fake = _NoPassFake()
     pool._client = fake  # pylint: disable=protected-access
@@ -461,6 +546,7 @@ def test_e2_d1_a_status_without_pass_after_the_read_hides_the_read(tmp_path, doc
     pass after; the read ran, but it is not shown."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
     from tests.mcp.common.test_connections import _start_job  # pylint: disable=import-outside-toplevel
+
     pool, _ = doc
     fake = _NoPassFake()
     pool._client = fake  # pylint: disable=protected-access
@@ -469,6 +555,7 @@ def test_e2_d1_a_status_without_pass_after_the_read_hides_the_read(tmp_path, doc
 
     def lose_pass(_sid):
         fake.drop_pass = True
+
     fake.on_read = lose_pass
     out = _call(lsp_app.isabelle_source(file_path=f))
     print("E2 D1 after:", out, fake.reads)
@@ -482,6 +569,7 @@ def test_e2_d2_lsp_an_ended_connection_leaves_no_memory_failure_streak(tmp_path,
     load answered a memory 503 (its streak is 1) ends. Nothing of it stays in the registry: no
     entry and no streak keyed by its handle."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, _ = doc
     fake = _FailingLoadFake(lambda: _err(503, OOM_RESET))
     pool._client = fake  # pylint: disable=protected-access
@@ -493,8 +581,12 @@ def test_e2_d2_lsp_an_ended_connection_leaves_no_memory_failure_streak(tmp_path,
     conn = pool.conn_key(ctx)
     assert out["error"] == "memory_pressure" and pool.registry.memory_failures(conn) == 1
     asyncio.run(pool.end_connection(conn))
-    print("E2 D2 lsp: streaks", pool.registry._memory_failures,  # pylint: disable=protected-access
-          "entries", pool.registry.all())
+    print(
+        "E2 D2 lsp: streaks",
+        pool.registry._memory_failures,  # pylint: disable=protected-access
+        "entries",
+        pool.registry.all(),
+    )
     assert pool.registry.memory_failures(conn) == 0
     assert conn not in pool.registry._memory_failures  # pylint: disable=protected-access
     assert [e for e in pool.registry.all() if e.owner is conn] == []
@@ -518,8 +610,7 @@ def test_e2_d2_stepwise_an_ended_connection_leaves_no_memory_failure_streak():
         key = sw.pool.conn_key(ctx)
         assert out["error"] == "memory_pressure" and sw.pool.registry.memory_failures(key) == 1
         asyncio.run(sw.pool.end_connection(key))
-        print("E2 D2 stepwise: closed", fake.closed, "streaks",
-              sw.pool.registry._memory_failures)  # pylint: disable=protected-access
+        print("E2 D2 stepwise: closed", fake.closed, "streaks", sw.pool.registry._memory_failures)  # pylint: disable=protected-access
         assert fake.closed == ["t1"] and sw.pool.registry.memory_failures(key) == 0
         assert key not in sw.pool.registry._memory_failures  # pylint: disable=protected-access
     finally:
@@ -533,21 +624,38 @@ def test_e2_d2_stepwise_an_ended_connection_leaves_no_memory_failure_streak():
 WAIT_TIME = re.compile(r"\b(retry|repeat|again|wait)\b[^.;]*\b\d+(\.\d+)? s\b", re.I)
 
 
-SCOPE_FACTS = {"memory_state": "ok",
-               "memory": {"used_mb": 6100.0, "limit_mb": 14336.0, "available_mb": 8236.0,
-                          "pressure_pct": 42.5, "source": "cgroup"},
-               "evictable": [], "leased": [], "builds_in_flight": {"bigstep": 0, "heap": 0},
-               "external_pressure": False}
+SCOPE_FACTS = {
+    "memory_state": "ok",
+    "memory": {
+        "used_mb": 6100.0,
+        "limit_mb": 14336.0,
+        "available_mb": 8236.0,
+        "pressure_pct": 42.5,
+        "source": "cgroup",
+    },
+    "evictable": [],
+    "leased": [],
+    "builds_in_flight": {"bigstep": 0, "heap": 0},
+    "external_pressure": False,
+}
 
 
 def _scoped(scope: str, **over) -> dict:
     """The server's memory 503 of a step that ran out of memory, with B1/B2's fields: which
     memory ran out, the failing prover's last probe and where to look."""
-    body = {"error": "memory_pressure", "state": "rolled_back", "retry": "unknown",
-            "detail": "Isabelle ran out of memory on this step (Out of memory); it was rolled "
-                      "back; no verdict on the text", **SCOPE_FACTS,
-            "memory_scope": scope, "heap_mb": 1900.4, "rss_mb": 2304.0, "probe_age_s": 12.2,
-            "check": "/api/v1/memory"}
+    body = {
+        "error": "memory_pressure",
+        "state": "rolled_back",
+        "retry": "unknown",
+        "detail": "Isabelle ran out of memory on this step (Out of memory); it was rolled "
+        "back; no verdict on the text",
+        **SCOPE_FACTS,
+        "memory_scope": scope,
+        "heap_mb": 1900.4,
+        "rss_mb": 2304.0,
+        "probe_age_s": 12.2,
+        "check": "/api/v1/memory",
+    }
     body.update(over)
     return body
 
@@ -558,8 +666,8 @@ def _translate(status: int, body: dict) -> dict:
         translate_http_error,
     )
     from mcp_servers.lsp.server import TOOLS  # pylint: disable=import-outside-toplevel
-    return translate_http_error(_err(status, body, "POST"), SessionRegistry(), "conn",
-                                tools=TOOLS)
+
+    return translate_http_error(_err(status, body, "POST"), SessionRegistry(), "conn", tools=TOOLS)
 
 
 def _passes_the_scope_through(out: dict, scope: str) -> None:
@@ -598,8 +706,9 @@ def test_b1_container_says_it_may_work_once_memory_frees_and_to_check_first():
 
 def test_b1_unknown_says_the_server_cannot_tell():
     """unknown: the server cannot tell which memory ran out, and the advice says so."""
-    out = _translate(503, _scoped("unknown", memory_state="warning", heap_mb=None,
-                                  rss_mb=None, probe_age_s=None))
+    out = _translate(
+        503, _scoped("unknown", memory_state="warning", heap_mb=None, rss_mb=None, probe_age_s=None)
+    )
     print("B1 unknown:", out["advice"])
     assert out["memory_scope"] == "unknown" and out["check"] == "isabelle_memory_status()"
     assert out["heap_mb"] is None and out["rss_mb"] is None  # a null probe passes through
@@ -608,18 +717,35 @@ def test_b1_unknown_says_the_server_cannot_tell():
     assert "last showed" not in text and not WAIT_TIME.search(text)
 
 
-@pytest.mark.parametrize("word, why", [
-    ("bigstep_busy", "the memory admission check (is there room for another build?) did not "
-                     "finish within the request's timeout; nothing was built"),
-    ("heap_busy", "the memory admission check (is there room for another build?) did not "
-                  "finish within 30 s; nothing was built"),
-])
+@pytest.mark.parametrize(
+    "word, why",
+    [
+        (
+            "bigstep_busy",
+            "the memory admission check (is there room for another build?) did not "
+            "finish within the request's timeout; nothing was built",
+        ),
+        (
+            "heap_busy",
+            "the memory admission check (is there room for another build?) did not "
+            "finish within 30 s; nothing was built",
+        ),
+    ],
+)
 def test_b1_the_409s_of_a_memory_check_carry_the_scope_and_its_advice(word, why):
     """409 bigstep_busy for its memory reason and 409 heap_busy: retry unknown, no
     Retry-After, the scope and check, through the caller contract's answer."""
-    body = {"error": word, "detail": why, "state": "unchanged", "retry": "unknown",
-            "memory_scope": "container", "heap_mb": None, "rss_mb": None, "probe_age_s": None,
-            "check": "/api/v1/memory"}
+    body = {
+        "error": word,
+        "detail": why,
+        "state": "unchanged",
+        "retry": "unknown",
+        "memory_scope": "container",
+        "heap_mb": None,
+        "rss_mb": None,
+        "probe_age_s": None,
+        "check": "/api/v1/memory",
+    }
     out = _translate(409, body)
     print("B1", word, out)
     assert out["error"] == word and out["retry"] == "unknown"
@@ -650,6 +776,7 @@ def test_b2_lsp_tools_pass_the_scope_and_probe_through(tmp_path, doc):
     """A file tool whose load answered the scoped memory 503 (prover_cap), and the heap tool's
     409 heap_busy (it used to keep only the detail and status): both carry the fields."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, _ = doc
     fake = _ScopedLsp()
     pool._client = fake  # pylint: disable=protected-access
@@ -659,11 +786,21 @@ def test_b2_lsp_tools_pass_the_scope_and_probe_through(tmp_path, doc):
     print("B2 lsp load:", out)
     _passes_the_scope_through(out, "prover_cap")
     assert out["state"] == "reset"
-    fake.heap_error = _err(409, {"error": "heap_busy", "detail": "the memory check did not "
-                                 "finish within 30 s; nothing was built", "state": "unchanged",
-                                 "retry": "unknown", "memory_scope": "unknown",
-                                 "heap_mb": None, "rss_mb": None, "probe_age_s": None,
-                                 "check": "/api/v1/memory"}, "POST")
+    fake.heap_error = _err(
+        409,
+        {
+            "error": "heap_busy",
+            "detail": "the memory check did not finish within 30 s; nothing was built",
+            "state": "unchanged",
+            "retry": "unknown",
+            "memory_scope": "unknown",
+            "heap_mb": None,
+            "rss_mb": None,
+            "probe_age_s": None,
+            "check": "/api/v1/memory",
+        },
+        "POST",
+    )
     heap = _call(lsp_app.isabelle_build_heap(task_group="g", project=str(tmp_path)))
     print("B2 lsp heap:", heap)
     assert heap["error"] == "heap_busy" and heap["retry"] == "unknown"
@@ -699,12 +836,24 @@ def test_b2_stepwise_verify_chunk_passes_the_scope_and_probe_through():
 
 MEMORY_FACTS = {
     "state": "ok",
-    "memory": {"used_mb": 9100.0, "limit_mb": 14336.0, "available_mb": 5236.0,
-               "pressure_pct": 63.5, "source": "cgroup"},
-    "sessions": [], "evictable": [], "leased": [], "builds_in_flight": {"bigstep": 0, "heap": 0},
-    "admission": {"sessions": {"HOL": {"admit": True, "reason": None},
-                               "HOL-Analysis": {"admit": False, "reason": "memory"}},
-                  "build": {"admit": True, "reason": None}},
+    "memory": {
+        "used_mb": 9100.0,
+        "limit_mb": 14336.0,
+        "available_mb": 5236.0,
+        "pressure_pct": 63.5,
+        "source": "cgroup",
+    },
+    "sessions": [],
+    "evictable": [],
+    "leased": [],
+    "builds_in_flight": {"bigstep": 0, "heap": 0},
+    "admission": {
+        "sessions": {
+            "HOL": {"admit": True, "reason": None},
+            "HOL-Analysis": {"admit": False, "reason": "memory"},
+        },
+        "build": {"admit": True, "reason": None},
+    },
 }
 
 
@@ -725,6 +874,7 @@ def test_b3_the_lsp_memory_status_names_admission_as_facts(tmp_path, doc):
     ``suspended`` (the memory round)."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp import memory_tools  # pylint: disable=import-outside-toplevel
+
     pool, fake = doc
     marked, plain = _thy(tmp_path, "Marked"), _thy(tmp_path, "Plain")
     _call(lsp_app.isabelle_open(file_path=marked))
@@ -733,6 +883,7 @@ def test_b3_the_lsp_memory_status_names_admission_as_facts(tmp_path, doc):
 
     async def facts():
         return {**MEMORY_FACTS, "sessions": [{"session_id": sid}]}
+
     fake.memory_status = facts
     out = _call(memory_tools.isabelle_memory_status())
     print("B3 lsp:", out["advice"], out["your_sessions"])
@@ -766,12 +917,18 @@ def test_b3_an_older_server_without_the_new_fields_answers_as_before():
         memory_status_answer,
     )
     from mcp_servers.lsp.server import TOOLS  # pylint: disable=import-outside-toplevel
+
     old = {k: v for k, v in MEMORY_FACTS.items() if k not in ("admission", "suspension")}
     status = memory_status_answer(old, [], tools=TOOLS)
     assert status["advice"] == [] and "admission" not in status and "suspension" not in status
-    out = _translate(503, {k: v for k, v in _scoped("container").items()
-                           if k not in ("memory_scope", "heap_mb", "rss_mb", "probe_age_s",
-                                        "check")})
+    out = _translate(
+        503,
+        {
+            k: v
+            for k, v in _scoped("container").items()
+            if k not in ("memory_scope", "heap_mb", "rss_mb", "probe_age_s", "check")
+        },
+    )
     assert "memory_scope" not in out and "check" not in out
     assert not any("memory_scope" in line for line in out["advice"])
 
@@ -786,9 +943,11 @@ def test_b3_an_older_server_without_the_new_fields_answers_as_before():
 # until the server's lease reaper (7200 s). Fakes only: no server. One test runs the LSP MCP as a
 # real child process under uvicorn and stops it with SIGTERM.
 
+
 @pytest.fixture(name="lsp")
 def _lsp():
     from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp_server.pool, LspFake()
     saved = pool._client  # pylint: disable=protected-access
     pool._client = fake  # pylint: disable=protected-access
@@ -805,6 +964,7 @@ def _fresh_app(monkeypatch):
     per instance, and it runs once), answering JSON; the instance's own one again after."""
     from mcp_servers.common import connections  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     mcp = lsp_app.mcp
     saved = mcp._session_manager  # pylint: disable=protected-access
     monkeypatch.setattr(mcp.settings, "json_response", True)
@@ -813,8 +973,9 @@ def _fresh_app(monkeypatch):
     mcp._session_manager = saved  # pylint: disable=protected-access
 
 
-def test_c3_an_http_app_shutdown_closes_the_scratch_pool_after_the_runs_ended(tmp_path, lsp,
-                                                                              fresh_app):
+def test_c3_an_http_app_shutdown_closes_the_scratch_pool_after_the_runs_ended(
+    tmp_path, lsp, fresh_app
+):
     """Two connections: one opens a file, one runs a scratch call (its session stays warm). The
     first connection's DELETE releases its file and leaves the scratch session warm. The app's
     shutdown then ends the other run (its file released) and closes the scratch session."""
@@ -826,14 +987,16 @@ def test_c3_an_http_app_shutdown_closes_the_scratch_pool_after_the_runs_ended(tm
     async def run():
         async with app.router.lifespan_context(app):
             transport = httpx.ASGITransport(app=app)
-            async with httpx.AsyncClient(transport=transport,
-                                         base_url="http://127.0.0.1:8849") as http:  # allowed host
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8849"
+            ) as http:  # allowed host
                 _, ha = await _init(http)
                 _, hb = await _init(http)
                 _payload(await _tool(http, ha, "isabelle_open", {"file_path": f}))
                 _payload(await _tool(http, hb, "isabelle_open", {"file_path": f}))
-                code = _payload(await _tool(http, ha, "isabelle_run_code",
-                                            {"chunk": "lemma x: True by simp"}))
+                code = _payload(
+                    await _tool(http, ha, "isabelle_run_code", {"chunk": "lemma x: True by simp"})
+                )
                 out["code"] = code.get("success")
                 out["scratch"] = [e.session_id for e in pool.registry.all() if e.kind == "scratch"]
                 await http.delete("/mcp", headers=ha)
@@ -857,6 +1020,7 @@ def test_c3_main_serves_http_through_the_closing_app(monkeypatch):
     """``main()`` under streamable HTTP serves the app with the shutdown hook (not
     ``mcp.run``)."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     seen = []
     monkeypatch.setattr(lsp_app.Config, "TRANSPORT", "streamable-http")
     monkeypatch.setattr(lsp_app, "run_http", lambda mcp, conns: seen.append((mcp, conns)))
@@ -886,14 +1050,25 @@ def test_c3_a_sigterm_to_an_http_lsp_mcp_closes_its_warm_scratch_sessions(tmp_pa
     port = _free_port()
     log, err = tmp_path / "child.log", tmp_path / "child.err"
     env = {k: v for k, v in os.environ.items() if k != "ISABELLE_MCP_TRANSPORT"}
-    env.update(PYTHONDONTWRITEBYTECODE="1", ISABELLE_MCP_LSP_TRANSPORT="streamable-http",
-               ISABELLE_MCP_LSP_PORT=str(port), ISABELLE_MCP_LSP_HOST="127.0.0.1")
+    env.update(
+        PYTHONDONTWRITEBYTECODE="1",
+        ISABELLE_MCP_LSP_TRANSPORT="streamable-http",
+        ISABELLE_MCP_LSP_PORT=str(port),
+        ISABELLE_MCP_LSP_HOST="127.0.0.1",
+    )
 
     async def run():
         with open(err, "w", encoding="utf-8") as errlog:
             proc = await asyncio.create_subprocess_exec(
-                sys.executable, CHILD, "lsp", str(log), "0", stderr=errlog, env=env,
-                start_new_session=True)
+                sys.executable,
+                CHILD,
+                "lsp",
+                str(log),
+                "0",
+                stderr=errlog,
+                env=env,
+                start_new_session=True,
+            )
             try:
                 async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as http:
                     for _ in range(200):  # the child's uvicorn comes up
@@ -903,7 +1078,9 @@ def test_c3_a_sigterm_to_an_http_lsp_mcp_closes_its_warm_scratch_sessions(tmp_pa
                         except httpx.TransportError:
                             await asyncio.sleep(0.05)
                     _, h = await _init(http)
-                    res = await _tool(http, h, "isabelle_run_code", {"chunk": "lemma x: True by simp"})
+                    res = await _tool(
+                        http, h, "isabelle_run_code", {"chunk": "lemma x: True by simp"}
+                    )
                     assert res.status_code == 200, res.text
                     await http.delete("/mcp", headers=h)
                 before = _rows(log)

@@ -17,13 +17,19 @@ LIVE = os.environ.get("ISABELLE_LIVE_TESTS") == "1" and sys.platform.startswith(
 MAIN_URL = os.environ.get("ISABELLE_LIVE_URL", "http://localhost:8000")
 REPO = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-GUARD_LOG = Path(os.environ.get("ISABELLE_LIVE_LOG_DIR", tempfile.gettempdir())) / "ips_live_poly_guard.log"
+GUARD_LOG = (
+    Path(os.environ.get("ISABELLE_LIVE_LOG_DIR", tempfile.gettempdir())) / "ips_live_poly_guard.log"
+)
 SECOND_PORT = 8001
 LIVE_HEAVY = os.environ.get("ISABELLE_LIVE_HEAVY") == "1"  # opt-in: second servers, builds
 CLOSE_RETRY_S = 60.0  # how long a test's closing waits out a busy session (409 + Retry-After)
 
-AUTO_MARKERS = ("Auto Quickcheck", "Auto solve_direct", "Quickcheck found",
-                "could be solved directly")
+AUTO_MARKERS = (
+    "Auto Quickcheck",
+    "Auto solve_direct",
+    "Quickcheck found",
+    "could be solved directly",
+)
 
 
 # ---------------------------------------------------------------- processes
@@ -31,8 +37,9 @@ AUTO_MARKERS = ("Auto Quickcheck", "Auto solve_direct", "Quickcheck found",
 
 def poly_pids() -> Set[int]:
     """Pids of every poly process visible here (the container's own ps)."""
-    out = subprocess.run(["ps", "-eo", "pid,comm"], capture_output=True, text=True,
-                         check=False).stdout
+    out = subprocess.run(
+        ["ps", "-eo", "pid,comm"], capture_output=True, text=True, check=False
+    ).stdout
     pids: Set[int] = set()
     for line in out.splitlines()[1:]:
         parts = line.split()
@@ -45,8 +52,12 @@ def cpu_seconds(pids: Set[int]) -> Dict[int, int]:
     """Cumulative CPU seconds per pid (missing pids are left out)."""
     if not pids:
         return {}
-    out = subprocess.run(["ps", "-o", "pid=,times=", "-p", ",".join(map(str, pids))],
-                         capture_output=True, text=True, check=False).stdout
+    out = subprocess.run(
+        ["ps", "-o", "pid=,times=", "-p", ",".join(map(str, pids))],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout
     res: Dict[int, int] = {}
     for line in out.splitlines():
         parts = line.split()
@@ -98,13 +109,16 @@ class Api:
         except httpx.HTTPError:
             return False
 
-    def create(self, theories: Optional[List[str]] = None, field: str = "HOL",
-               label: str = "live-test") -> httpx.Response:
-        return self.http.post(self.S, json={"theories": theories or ["Main"], "field": field,
-                                            "label": label})
+    def create(
+        self, theories: Optional[List[str]] = None, field: str = "HOL", label: str = "live-test"
+    ) -> httpx.Response:
+        return self.http.post(
+            self.S, json={"theories": theories or ["Main"], "field": field, "label": label}
+        )
 
-    def session(self, theories: Optional[List[str]] = None, field: str = "HOL",
-                label: str = "live-test") -> "LiveSession":
+    def session(
+        self, theories: Optional[List[str]] = None, field: str = "HOL", label: str = "live-test"
+    ) -> "LiveSession":
         r = self.create(theories, field, label)
         r.raise_for_status()
         body = r.json()
@@ -137,8 +151,9 @@ class LiveSession:
         deadline = time.monotonic() + CLOSE_RETRY_S
         while True:
             try:
-                r = self.api.http.delete(f"{Api.S}/{self.sid}", headers=self.api._h(self.lease),
-                                         timeout=180)
+                r = self.api.http.delete(
+                    f"{Api.S}/{self.sid}", headers=self.api._h(self.lease), timeout=180
+                )
             except httpx.HTTPError as exc:
                 return f"close of session {self.sid} failed: {type(exc).__name__}: {exc}"
             if r.status_code in (200, 404):
@@ -152,10 +167,12 @@ class LiveSession:
     def _url(self, tail: str) -> str:
         return f"{Api.S}/{self.sid}/{tail}"
 
-    def post(self, tail: str, body: Optional[Dict[str, Any]] = None,
-             timeout: float = 600.0) -> httpx.Response:
-        return self.api.http.post(self._url(tail), json=body, headers=self.api._h(self.lease),
-                                  timeout=timeout)
+    def post(
+        self, tail: str, body: Optional[Dict[str, Any]] = None, timeout: float = 600.0
+    ) -> httpx.Response:
+        return self.api.http.post(
+            self._url(tail), json=body, headers=self.api._h(self.lease), timeout=timeout
+        )
 
     def get(self, tail: str, params: Optional[Dict[str, Any]] = None) -> httpx.Response:
         return self.api.http.get(self._url(tail), params=params, headers=self.api._h(self.lease))
@@ -174,16 +191,19 @@ class LiveSession:
         return r.json()
 
     def verify_chunk(self, chunk: str, timeout: float = 60.0) -> httpx.Response:
-        return self.post("verify_chunk", {"chunk": chunk, "timeout": timeout},
-                         timeout=timeout + 120)
+        return self.post(
+            "verify_chunk", {"chunk": chunk, "timeout": timeout}, timeout=timeout + 120
+        )
 
-    def document(self, text: str, timeout: float = 120.0, report: bool = True,
-                 thy_name: Optional[str] = None) -> httpx.Response:
+    def document(
+        self, text: str, timeout: float = 120.0, report: bool = True, thy_name: Optional[str] = None
+    ) -> httpx.Response:
         body: Dict[str, Any] = {"text": text, "timeout": timeout, "report": report}
         if thy_name is not None:
             body["thy_name"] = thy_name
-        return self.api.http.put(self._url("document"), json=body,
-                                 headers=self.api._h(self.lease), timeout=timeout + 180)
+        return self.api.http.put(
+            self._url("document"), json=body, headers=self.api._h(self.lease), timeout=timeout + 180
+        )
 
     def sledgehammer(self, timeout_s: int = 3) -> httpx.Response:
         return self.post("sledgehammer", {"timeout_s": timeout_s}, timeout=timeout_s + 180)

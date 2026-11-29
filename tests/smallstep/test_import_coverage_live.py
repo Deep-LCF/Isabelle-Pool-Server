@@ -72,9 +72,7 @@ MATRIX = [
     ),
     (["HOL.Transcendental"], [(["HOL.Real"], 200, None)]),
     (
-        [
-            "HOL-Library.Infinite_Set"
-        ],  # ancestry through a document node, outside the heap
+        ["HOL-Library.Infinite_Set"],  # ancestry through a document node, outside the heap
         [
             (["HOL-Library.Infinite_Set"], 200, None),
             (["Main"], 200, None),
@@ -108,12 +106,8 @@ async def _run_group(theories, cases):
                     results.append((200, None))
                 except httpx.HTTPStatusError as e:
                     results.append((e.response.status_code, e.response.json()))
-            if theories == [
-                "Complex_Main"
-            ]:  # the accepted context really holds the import
-                r = await c.execute_command(
-                    s["session_id"], "typ real", lease_id=s["lease_id"]
-                )
+            if theories == ["Complex_Main"]:  # the accepted context really holds the import
+                r = await c.execute_command(s["session_id"], "typ real", lease_id=s["lease_id"])
                 results.append(("typ real", r.get("success")))
         finally:
             await c.close_session(s["session_id"], lease_id=s["lease_id"])
@@ -126,9 +120,7 @@ def test_enter_theory_import_matrix(theories, cases):
     for (imports, want, want_unc), (code, body) in zip(cases, results):
         assert code == want, (theories, imports, code, body)
         if want == 409:
-            assert (
-                body["error"] == "imports_not_covered" and body["uncovered"] == want_unc
-            )
+            assert body["error"] == "imports_not_covered" and body["uncovered"] == want_unc
         if want == 422:
             assert body["error"] == "header_failed"
     if theories == ["Complex_Main"]:

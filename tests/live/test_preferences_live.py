@@ -38,8 +38,14 @@ def isabelle_settings(home: Optional[Path] = None) -> Dict[str, str]:
     """Isabelle's own values of ``SETTINGS`` (``isabelle getenv``), for ``home`` as ``HOME``
     (default: this account's)."""
     env = dict(os.environ, **({"HOME": str(home)} if home is not None else {}))
-    out = subprocess.run([isabelle_env.isabelle_executable(), "getenv", *SETTINGS], env=env,
-                         capture_output=True, text=True, check=True, timeout=120).stdout
+    out = subprocess.run(
+        [isabelle_env.isabelle_executable(), "getenv", *SETTINGS],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120,
+    ).stdout
     values = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
     return {name: values.get(name, "") for name in SETTINGS}
 
@@ -55,10 +61,10 @@ def hol_images(settings: Dict[str, str]) -> Dict[str, float]:
 
 @dataclass(frozen=True)
 class Throwaway:
-    home: Path              # the gateway's HOME
-    user: Path              # its ISABELLE_HOME_USER
+    home: Path  # the gateway's HOME
+    user: Path  # its ISABELLE_HOME_USER
     settings: Dict[str, str]
-    default_theory: Path    # the default theory, its ML files beside it (no .thy suffix)
+    default_theory: Path  # the default theory, its ML files beside it (no .thy suffix)
 
 
 def throwaway_home(tmp: Path, real: Dict[str, str]) -> Throwaway:
@@ -79,22 +85,26 @@ def throwaway_home(tmp: Path, real: Dict[str, str]) -> Throwaway:
     return Throwaway(home, user, isabelle_settings(home), tmp / "repl" / "thys" / thy)
 
 
-def test_sessions_ignore_the_preferences_file(own_gateway: Callable[..., Any],
-                                              tmp_path: Path) -> None:
+def test_sessions_ignore_the_preferences_file(
+    own_gateway: Callable[..., Any], tmp_path: Path
+) -> None:
     real = isabelle_settings()
     images = hol_images(real)
     assert images, f"no HOL image under {real}"
     box = throwaway_home(tmp_path, real)
     assert hol_images({"ISABELLE_HEAPS_SYSTEM": box.settings["ISABELLE_HEAPS_SYSTEM"]}), (
-        "the throwaway home sees no HOL image: it shares only ISABELLE_HEAPS_SYSTEM", box.settings)
+        "the throwaway home sees no HOL image: it shares only ISABELLE_HEAPS_SYSTEM",
+        box.settings,
+    )
     prefs = box.user / "etc" / "preferences"
     prefs.write_text('skip_proofs = "true"\n', encoding="utf-8")
     gw = own_gateway(HOME=str(box.home))
     jl = gw.gateway.jvm.java.util.ArrayList()
     jl.add(str(box.default_theory))
     t0 = time.monotonic()
-    be = gw.get_repl_backend_tagged("live-prefs", False, False, 1, jl, "HOL",
-                                    gw.gateway.jvm.java.util.ArrayList())
+    be = gw.get_repl_backend_tagged(
+        "live-prefs", False, False, 1, jl, "HOL", gw.gateway.jvm.java.util.ArrayList()
+    )
     started_s = time.monotonic() - t0
     be.enter_thy("Prefs_Probe")
     be.step("theory Prefs_Probe imports Main begin", 60000, False)
@@ -104,5 +114,7 @@ def test_sessions_ignore_the_preferences_file(own_gateway: Callable[..., Any],
     print(f"\nsession start {started_s:.1f} s; step output: {out[:200]!r}")
     assert started_s < 120, f"session start took {started_s:.0f} s: an image was rebuilt?"
     assert hol_images(real) == images, "a HOL image of the account changed"
-    assert not hol_images({"ISABELLE_HEAPS": box.settings["ISABELLE_HEAPS"]}), "a HOL image was built"
+    assert not hol_images({"ISABELLE_HEAPS": box.settings["ISABELLE_HEAPS"]}), (
+        "a HOL image was built"
+    )
     assert "Failed" in out, out[:600]  # the proof ran: skip_proofs was not applied

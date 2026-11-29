@@ -1,4 +1,5 @@
 """Session lifecycle: create, acquire, release, info, close, listings, history, stats."""
+
 import asyncio
 import time
 from pathlib import Path
@@ -35,12 +36,18 @@ logger = get_logger(__name__)
 
 
 def _normalise_field(field: Optional[str]) -> Optional[str]:
-    if field is None or str(field).strip() == "" or str(field).lower() in {"null", "none", "default"}:
+    if (
+        field is None
+        or str(field).strip() == ""
+        or str(field).lower() in {"null", "none", "default"}
+    ):
         return None
     return field
 
 
-async def _resolve_heap_for_session(heap_pool, task_group: str, heap_session: Optional[str], project: Optional[str]):
+async def _resolve_heap_for_session(
+    heap_pool, task_group: str, heap_session: Optional[str], project: Optional[str]
+):
     """Resolve + gate a heap for session creation (staleness included: Isabelle's check, a JVM,
     awaited off the event loop).
 
@@ -51,8 +58,7 @@ async def _resolve_heap_for_session(heap_pool, task_group: str, heap_session: Op
     main.py)."""
     entry = await heap_pool.resolve_for_session(task_group, heap_session, project)
     theories = [
-        f"{entry['session_name']}.{Path(f['path']).stem}"
-        for f in entry.get("theory_files", [])
+        f"{entry['session_name']}.{Path(f['path']).stem}" for f in entry.get("theory_files", [])
     ]
     # the build's time too: after a rebuild, an idle session started on the old image (the old
     # code) never matches, so an acquire starts a new one
@@ -85,17 +91,27 @@ async def create_session(
     if request is None:
         request = SessionCreateRequest()
     theories, field, task_group, session_dirs, dependency_extra = await _session_inputs(
-        request, heap_pool)
+        request, heap_pool
+    )
 
     with logging_context(field=field or "default"):
         logger.info("creating session theories=%s task_group=%s", theories or [], task_group)
         session, lease_id = await session_manager.create_leased_session(
-            theories=theories, field=field, task_group=task_group,
-            session_dirs=session_dirs, dependency_extra=dependency_extra,
+            theories=theories,
+            field=field,
+            task_group=task_group,
+            session_dirs=session_dirs,
+            dependency_extra=dependency_extra,
         )
         session.label = request.label
 
-        logger.info("session created session_id=%s lease_id=%s label=%s task_group=%s", session.session_id, lease_id, request.label, task_group)
+        logger.info(
+            "session created session_id=%s lease_id=%s label=%s task_group=%s",
+            session.session_id,
+            lease_id,
+            request.label,
+            task_group,
+        )
         return SessionResponse(
             session_id=str(session.session_id),
             created_at=session.created_at,
@@ -138,7 +154,8 @@ async def acquire_session(
     heap_pool: HeapPoolDep,
 ):
     theories, field, task_group, session_dirs, dependency_extra = await _session_inputs(
-        request, heap_pool)
+        request, heap_pool
+    )
 
     with logging_context(field=field or "default"):
         logger.info(
@@ -177,14 +194,22 @@ async def acquire_session(
         )
 
 
-FILL_CANCELLED_NOTE = ("a fill job was running: it was cancelled; fill_job is its last state "
-                       "(the proofs it found are in its results and patched_text)")
-DISCARDED_NOTE = ("the session's state was unknown (session_poisoned), so it was discarded, not "
-                  "returned to the pool: create a new session")
+FILL_CANCELLED_NOTE = (
+    "a fill job was running: it was cancelled; fill_job is its last state "
+    "(the proofs it found are in its results and patched_text)"
+)
+DISCARDED_NOTE = (
+    "the session's state was unknown (session_poisoned), so it was discarded, not "
+    "returned to the pool: create a new session"
+)
 
 
-async def _cancel_fill_job(session_manager: Any, session_id: str, session: Any = None,
-                           stopped_by: StoppedBy = StoppedBy.CLOSE) -> Dict[str, Any]:
+async def _cancel_fill_job(
+    session_manager: Any,
+    session_id: str,
+    session: Any = None,
+    stopped_by: StoppedBy = StoppedBy.CLOSE,
+) -> Dict[str, Any]:
     """Cancel + await the session's fill job; what the answer says about it: the job's last
     state and a note, or nothing when no job was running. ``cancel_job`` returns once the job's
     last step has left the session (bounded), so release and both closes may go on at once.
@@ -209,9 +234,16 @@ def _busy_after_cancel(exc: SessionBusyError, told: Dict[str, Any], what: str) -
     busy: it says the job was cancelled and carries its last state."""
     if not told:
         return exc
-    return Refused(409, "session_busy", f"{exc}; its fill job was cancelled first (fill_job is its "
-                   f"last state); the session was not {what}", State.UNCHANGED, Retry.AFTER_SECONDS,
-                   retry_after_s=5, **told)
+    return Refused(
+        409,
+        "session_busy",
+        f"{exc}; its fill job was cancelled first (fill_job is its "
+        f"last state); the session was not {what}",
+        State.UNCHANGED,
+        Retry.AFTER_SECONDS,
+        retry_after_s=5,
+        **told,
+    )
 
 
 @router.post("/api/v1/sessions/{session_id}/release")
@@ -227,8 +259,12 @@ async def release_session(
         # Validate the lease BEFORE touching the job: a caller without the lease must
         # not be able to cancel another client's job.
         session = session_manager.get_session(session_id, lease_id=lease_id, require_lease=True)
-        told = await _cancel_fill_job(session_manager, session_id, session,  # a fill job ends with the lease
-                                     StoppedBy.RELEASE)
+        told = await _cancel_fill_job(
+            session_manager,
+            session_id,
+            session,  # a fill job ends with the lease
+            StoppedBy.RELEASE,
+        )
         logger.info("releasing session lease")
         try:
             session_manager.release_session(session_id, lease_id)
@@ -236,8 +272,9 @@ async def release_session(
             raise _busy_after_cancel(exc, told, "released") from None
         logger.info("session lease released")
         if getattr(session, "poisoned", False):  # never back into the pool
-            await asyncio.to_thread(discard_state_unknown, session, session_manager,
-                                    "released while poisoned")
+            await asyncio.to_thread(
+                discard_state_unknown, session, session_manager, "released while poisoned"
+            )
             told["note"] = "; ".join(filter(None, [told.get("note"), DISCARDED_NOTE]))
         return {"success": True, "session_id": session_id, **told}
 
@@ -256,7 +293,9 @@ async def get_session_info(session: LeasedSession):
         "dependency_key": session.dependency_key,
         "commands_executed": len(session.command_history),
         "checkpoints": len(session.checkpoints),
-        "verified_theories": session.verified_theories if hasattr(session, "verified_theories") else [],
+        "verified_theories": session.verified_theories
+        if hasattr(session, "verified_theories")
+        else [],
         "in_use": session.in_use,
         "active_requests": session.active_request_count,
         "label": session.label,
@@ -280,35 +319,40 @@ async def close_session(
             # admin action instead: X-Admin-Token against ISABELLE_ADMIN_TOKEN.
             if not (Server.ADMIN_TOKEN and x_admin_token == Server.ADMIN_TOKEN):
                 raise Refused(
-                    400, "lease_or_admin_token_required",
+                    400,
+                    "lease_or_admin_token_required",
                     "no X-Lease-Id header, and no matching X-Admin-Token (closing a session "
                     "without its lease is an admin call); nothing was closed",
-                    State.UNCHANGED, Retry.CHANGE_INPUT)
+                    State.UNCHANGED,
+                    Retry.CHANGE_INPUT,
+                )
             logger.info("force-closing unleased session via admin token")
             told = await _cancel_fill_job(  # authorised: cancel BEFORE the backend stops
-                session_manager, session_id)
+                session_manager, session_id
+            )
             try:
-                await asyncio.to_thread(session_manager.close_session, session_id,
-                                        require_lease=False)
+                await asyncio.to_thread(
+                    session_manager.close_session, session_id, require_lease=False
+                )
             except SessionBusyError as exc:
                 raise _busy_after_cancel(exc, told, "closed") from None
         else:
             logger.info("closing session")
             # Validate the lease BEFORE the job is touched.
-            session = session_manager.get_session(
-                session_id, lease_id=lease_id, require_lease=True
-            )
+            session = session_manager.get_session(session_id, lease_id=lease_id, require_lease=True)
             told = await _cancel_fill_job(session_manager, session_id, session)
             try:
-                await asyncio.to_thread(session_manager.close_session, session_id,
-                                        lease_id=lease_id)
+                await asyncio.to_thread(
+                    session_manager.close_session, session_id, lease_id=lease_id
+                )
             except SessionBusyError as exc:
                 raise _busy_after_cancel(exc, told, "closed") from None
         # Destroy is unrecoverable for in-flight work: audit every one.
         metrics.sessions_force_closed.inc()
         logger.warning(
             "session force-closed via DELETE session_id=%s lease_prefix=%s",
-            session_id, (lease_id or "admin")[:6],
+            session_id,
+            (lease_id or "admin")[:6],
         )
         return {"success": True, **closed_answer(told)}  # a cancelled fill job's last state
 
@@ -337,6 +381,8 @@ async def get_session_stats(session_id: str, session: LeasedSession):
         "total_commands": len(session.command_history),
         "successful_commands": successful,
         "failed_commands": failed,
-        "success_rate": (successful / len(session.command_history)) if session.command_history else 0,
+        "success_rate": (successful / len(session.command_history))
+        if session.command_history
+        else 0,
         "checkpoints_saved": len(session.checkpoints),
     }

@@ -22,13 +22,19 @@ ROUTES = {
     "antiq_ML": 'text \\<open>@{ML \\<open>()); val _ = warning "ips-live"; (()\\<close>}\\<close>',
     "antiq_escaped": 'text \\<open>@{"\\077L" \\<open>()); val _ = warning "ips-live"; (()\\<close>}\\<close>',
     "antiq_string_escape": 'text "\\064{ML \\<open>()); val _ = warning \\"ips-live\\"; (()\\<close>}"',
-    "antiq_in_comment": ('lemma c2: "True" \\<comment> \\<open>@{ML \\<open>()); val _ = warning "ips-live"; '
-                         '(()\\<close>}\\<close>\n  by simp'),
-    "code_printing": ('definition ips_c :: bool where "ips_c = True"\n'
-                      'code_printing constant ips_c \\<rightharpoonup> (SML) '
-                      '\\<open>(warning "ips-live"; true)\\<close>\nvalue [code] "ips_c"'),
-    "comment_in_string": ('lemma "x = (\'\'(*\'\')" by simp\nML \\<open>warning "ips-live"\\<close>\n'
-                          'lemma "y = (\'\'*)\'\')" by simp'),
+    "antiq_in_comment": (
+        'lemma c2: "True" \\<comment> \\<open>@{ML \\<open>()); val _ = warning "ips-live"; '
+        "(()\\<close>}\\<close>\n  by simp"
+    ),
+    "code_printing": (
+        'definition ips_c :: bool where "ips_c = True"\n'
+        "code_printing constant ips_c \\<rightharpoonup> (SML) "
+        '\\<open>(warning "ips-live"; true)\\<close>\nvalue [code] "ips_c"'
+    ),
+    "comment_in_string": (
+        "lemma \"x = (''(*'')\" by simp\nML \\<open>warning \"ips-live\"\\<close>\n"
+        "lemma \"y = (''*)'')\" by simp"
+    ),
 }
 
 
@@ -44,18 +50,25 @@ def test_census_route_is_refused_before_the_prover(api: Api, name: str) -> None:
 
 
 def test_bigstep_refuses_an_ml_antiquotation(api: Api) -> None:
-    text = ('theory Guard_Big imports Main begin\n'
-            'text \\<open>@{ML \\<open>()); val _ = error "ips-live"; (()\\<close>}\\<close>\n'
-            'lemma "True" by simp\nend\n')
-    r = api.http.post("/api/v1/sessions/bigstep",
-                      json={"theory_name": "Guard_Big", "theory": text, "field": "HOL"})
+    text = (
+        "theory Guard_Big imports Main begin\n"
+        'text \\<open>@{ML \\<open>()); val _ = error "ips-live"; (()\\<close>}\\<close>\n'
+        'lemma "True" by simp\nend\n'
+    )
+    r = api.http.post(
+        "/api/v1/sessions/bigstep",
+        json={"theory_name": "Guard_Big", "theory": text, "field": "HOL"},
+    )
     assert r.status_code == 422, r.text[:300]
 
 
 def test_diagnostic_refuses_an_antiquotation_in_a_formal_comment(api: Api) -> None:
     with api.session(label="live-guard-diag") as s:
         s.enter("Guard_Diag")
-        r = s.post("diagnostic", {"command": 'thm refl \\<comment> \\<open>@{"\\077L" \\<open>()\\<close>}\\<close>'})
+        r = s.post(
+            "diagnostic",
+            {"command": 'thm refl \\<comment> \\<open>@{"\\077L" \\<open>()\\<close>}\\<close>'},
+        )
         assert r.status_code == 422, r.text[:300]
         ok = s.post("diagnostic", {"command": "thm refl"})
         assert ok.status_code == 200, ok.text[:300]

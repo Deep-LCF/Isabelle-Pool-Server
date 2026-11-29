@@ -32,7 +32,7 @@ from tests.bigstep.test_bigstep_answers import _heap_client, _heap_post
 
 
 class _FakeProc:
-    pid = 2 ** 22 + 7  # no such process: a kill of its group finds nothing
+    pid = 2**22 + 7  # no such process: a kill of its group finds nothing
 
     def __init__(self, returncode=0, out=b"Build OK\n", delay=0.0):
         self.returncode = returncode
@@ -59,8 +59,11 @@ def _fake_exec(monkeypatch, returncode=0, delay=0.0, check=None):
         if "-n" in argv:
             if check.get("raise") is not None:
                 raise check["raise"]
-            return _FakeProc(returncode=check.get("rc", 0), out=check.get("out", b""),
-                             delay=check.get("delay", 0.0))
+            return _FakeProc(
+                returncode=check.get("rc", 0),
+                out=check.get("out", b""),
+                delay=check.get("delay", 0.0),
+            )
         return _FakeProc(returncode=returncode, delay=check.get("build_delay", delay))
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake)
@@ -210,7 +213,7 @@ def test_build_ready_and_manifest_roundtrip(tmp_path, monkeypatch):
     assert entry["built_at"] is not None
     # scratch ROOT generated (no user ROOT in the project)
     assert "_roots" in entry["root_dir"]
-    assert 'session Hp1 = HOL +' in entry["root_text"]
+    assert "session Hp1 = HOL +" in entry["root_text"]
     assert 'directories "' in entry["root_text"]
 
     # registry rebuilt from the persisted manifest
@@ -243,7 +246,9 @@ def test_staleness_gate(tmp_path, monkeypatch):
     entry = _resolve(pool, "alpha", heap_session="Hp1")
     assert entry["status"] == "ready"
 
-    (proj / "Bar.thy").write_text("theory Bar imports Main begin\nlemma bar_lemma: True by simp\nlemma b2: True by simp\nend\n")
+    (proj / "Bar.thy").write_text(
+        "theory Bar imports Main begin\nlemma bar_lemma: True by simp\nlemma b2: True by simp\nend\n"
+    )
     check["rc"] = 1  # Isabelle: not current
     with pytest.raises(HeapNotReady) as exc_info:
         _resolve(pool, "alpha", heap_session="Hp1")
@@ -333,6 +338,7 @@ def test_schema_defaults_and_validation():
     # a project under the first allowed root (this checkout by default; /app in the container)
     import os
     from server.app.core.config import Heap
+
     project = os.path.join(Heap.ALLOWED_ROOTS[0], "x")
     with pytest.raises(ValidationError):
         HeapBuildRequest(project=project)  # task_group is required
@@ -403,8 +409,9 @@ def test_delete_keeps_image_while_other_entry_references_it(tmp_path, monkeypatc
 def _built(tmp_path, monkeypatch, check, *, user_root=False):
     """A ready heap of ``_project`` (with a ROOT of its own when ``user_root``)."""
     calls = _fake_exec(monkeypatch, check=check)
-    pool = HeapPool(state_dir=str(tmp_path / "heap_state"), isabelle="isabelle",
-                    allowed_roots=[str(tmp_path)])
+    pool = HeapPool(
+        state_dir=str(tmp_path / "heap_state"), isabelle="isabelle", allowed_roots=[str(tmp_path)]
+    )
     proj = _project(tmp_path)
     if user_root:
         (proj / "ROOT").write_text("session MyProj = HOL +\n  theories\n    Bar\n    Baz\n")
@@ -422,17 +429,25 @@ def test_a_current_heap_is_isabelles_answer_with_fixed_arguments(tmp_path, monke
     assert _resolve(pool, "alpha", project=str(proj)) is entry
     checks = _checks(calls)
     assert [c["argv"] for c in checks] == [
-        ["isabelle", Heap.BUILD_TOOL, "-n", "-d", entry["root_dir"], "Hp1"]]
+        ["isabelle", Heap.BUILD_TOOL, "-n", "-d", entry["root_dir"], "Hp1"]
+    ]
     assert checks[0]["kwargs"]["start_new_session"] is True  # its own group: killed whole
     assert BUILD_MARK_KEY in checks[0]["kwargs"]["env"]
     assert entry["status"] == "ready"
 
 
-@pytest.mark.parametrize("rc, out, words", [
-    (1, b"", "Isabelle's build -n finds session Hp1 not current"),
-    (2, b'*** Undefined session(s): "Hp1"\n',
-     'Isabelle cannot check session Hp1 against its build: *** Undefined session(s): "Hp1"'),
-], ids=["not_current", "isabelle_error"])
+@pytest.mark.parametrize(
+    "rc, out, words",
+    [
+        (1, b"", "Isabelle's build -n finds session Hp1 not current"),
+        (
+            2,
+            b'*** Undefined session(s): "Hp1"\n',
+            'Isabelle cannot check session Hp1 against its build: *** Undefined session(s): "Hp1"',
+        ),
+    ],
+    ids=["not_current", "isabelle_error"],
+)
 def test_isabelles_no_marks_the_heap_stale_with_its_reason(tmp_path, monkeypatch, rc, out, words):
     pool, proj, entry, calls = _built(tmp_path, monkeypatch, {"rc": rc, "out": out})
     with pytest.raises(HeapNotReady) as exc_info:
@@ -442,8 +457,10 @@ def test_isabelles_no_marks_the_heap_stale_with_its_reason(tmp_path, monkeypatch
     assert exc.retry is Retry.CHANGE_INPUT
     assert f"heap Hp1 is stale: {words}" in str(exc) and "rebuild with POST" in str(exc), str(exc)
     assert entry["status"] == "stale"
-    assert HeapPool(state_dir=str(tmp_path / "heap_state")).get(
-        "alpha", str(proj))["status"] == "stale"  # persisted
+    assert (
+        HeapPool(state_dir=str(tmp_path / "heap_state")).get("alpha", str(proj))["status"]
+        == "stale"
+    )  # persisted
 
     with pytest.raises(HeapNotReady) as again:  # marked: answered as before, no second check
         _resolve(pool, "alpha", project=str(proj))
@@ -451,11 +468,14 @@ def test_isabelles_no_marks_the_heap_stale_with_its_reason(tmp_path, monkeypatch
     assert len(_checks(calls)) == 1
 
 
-@pytest.mark.parametrize("how, words", [
-    ("timeout", "did not finish within 0.05 s"),
-    ("cannot_start", "could not start (no such file: isabelle)"),
-    ("killed", "ended without an answer (exit -9)"),
-])
+@pytest.mark.parametrize(
+    "how, words",
+    [
+        ("timeout", "did not finish within 0.05 s"),
+        ("cannot_start", "could not start (no such file: isabelle)"),
+        ("killed", "ended without an answer (exit -9)"),
+    ],
+)
 def test_a_check_with_no_answer_leaves_the_heap_ready(tmp_path, monkeypatch, how, words):
     check = {}
     pool, proj, entry, _ = _built(tmp_path, monkeypatch, check)
@@ -576,8 +596,10 @@ def test_checks_run_one_at_a_time(tmp_path, monkeypatch):
 
     async def two():
         started = asyncio.get_running_loop().time()
-        await asyncio.gather(pool.resolve_for_session("alpha", project=str(proj)),
-                             pool.resolve_for_session("alpha", project=str(proj)))
+        await asyncio.gather(
+            pool.resolve_for_session("alpha", project=str(proj)),
+            pool.resolve_for_session("alpha", project=str(proj)),
+        )
         return asyncio.get_running_loop().time() - started
 
     assert asyncio.run(two()) >= 0.38
@@ -606,8 +628,10 @@ def test_a_stale_heap_answers_the_session_routes_before_any_start(tmp_path, monk
     try:
         client = TestClient(app, raise_server_exceptions=False)
         body = {"task_group": "alpha", "project": str(proj)}
-        answers = [client.post("/api/v1/sessions", json=body),
-                   client.post("/api/v1/sessions/acquire", json=body)]
+        answers = [
+            client.post("/api/v1/sessions", json=body),
+            client.post("/api/v1/sessions/acquire", json=body),
+        ]
     finally:
         app.dependency_overrides.clear()
     for r in answers:
@@ -629,10 +653,14 @@ def test_a_stale_heap_answers_the_session_routes_before_any_start(tmp_path, monk
 # R2 (item 2 (b)): a big-step build that timed out was cut short (503 ``bigstep_time_cut``) only
 # when its waits took more than max(1 s, 5 % of the timeout).
 
+
 def test_r4_the_first_heap_check_runs_on_the_admission_threads():
     import threading  # noqa: PLC0415
+
     threads: list[str] = []
-    client, started, app = _heap_client(lambda kind: threads.append(threading.current_thread().name))
+    client, started, app = _heap_client(
+        lambda kind: threads.append(threading.current_thread().name)
+    )
     try:
         _heap_post(client)
     finally:
@@ -645,6 +673,7 @@ def test_r4_a_first_heap_check_that_does_not_finish_in_time_is_refused(monkeypat
     import time  # noqa: PLC0415
 
     from server.app.core.config import Heap  # noqa: PLC0415
+
     monkeypatch.setattr(type(Heap), "ADMISSION_WAIT_S", 0.2, raising=False)
     client, started, app = _heap_client(lambda kind: time.sleep(1.0))
     try:

@@ -73,11 +73,25 @@ def _fields(body: Dict[str, Any]) -> Any:
 
 def test_c1_the_words_are_the_contract() -> None:
     assert {w.value for w in fill_ends.StoppedBy} == {
-        "memory_error", "cancel", "release", "close", "reap", "session_lost"}
+        "memory_error",
+        "cancel",
+        "release",
+        "close",
+        "reap",
+        "session_lost",
+    }
     assert {w.value for w in fill_ends.CheckCause} == {
-        "max_total_s", "memory_error", "release", "close", "reap",
-        "session_lost", "job_error", "load_failed", "second_check",
-        "late_proof"}  # seventh round item 5 (LEMMA8-6): a proof that arrived after the final load
+        "max_total_s",
+        "memory_error",
+        "release",
+        "close",
+        "reap",
+        "session_lost",
+        "job_error",
+        "load_failed",
+        "second_check",
+        "late_proof",
+    }  # seventh round item 5 (LEMMA8-6): a proof that arrived after the final load
     # an end that stops the job keeps the check from running under the same word; a DELETE runs it
     for by in fill_ends.StoppedBy:
         cause = fill_ends.check_cause(by)
@@ -137,8 +151,16 @@ def test_c1_max_total_s_before_the_load() -> None:
 
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
-        job = clock.sync(tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1,  # pylint: disable=protected-access
-                                    max_total_s=0.5))
+        job = clock.sync(
+            tir._start(
+                mgr,
+                sess,
+                tir.THREE,
+                tir.THREE_CMDS,
+                try0_s=1,  # pylint: disable=protected-access
+                max_total_s=0.5,
+            )
+        )
         await _until(lambda: job.status in TERMINAL)
         return job
 
@@ -149,9 +171,11 @@ def test_c1_max_total_s_before_the_load() -> None:
 
 def test_c1_the_final_load_s_own_memory_error_below_critical() -> None:
     """A prover at its own cap (the tier ok): the job ended by itself; its check says memory_error."""
-    sess = _OomSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans()},
-                    probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
-                    hammer=_hammer({2: "using a by simp"}))
+    sess = _OomSess(
+        {(0, "by simp"): _ans(), (2, "using a by simp"): _ans()},
+        probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
+        hammer=_hammer({2: "using a by simp"}),
+    )
 
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
@@ -164,9 +188,11 @@ def test_c1_the_final_load_s_own_memory_error_below_critical() -> None:
 
 
 def test_c1_the_final_load_s_own_memory_error_at_critical_is_the_jobs_own() -> None:
-    sess = _OomSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans()},
-                    probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
-                    hammer=_hammer({2: "using a by simp"}))
+    sess = _OomSess(
+        {(0, "by simp"): _ans(), (2, "using a by simp"): _ans()},
+        probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
+        hammer=_hammer({2: "using a by simp"}),
+    )
 
     async def go() -> Any:
         mgr = _CriticalMgr()
@@ -188,7 +214,9 @@ def test_c1_a_load_that_timed_out_or_was_refused_says_load_failed() -> None:
 
     def refuse(text: str, *a: Any, **k: Any) -> Any:
         plain(text, *a, **k)
-        raise StrictRefused(["the strict check refused the reload (x); the document was reset"], State.RESET)
+        raise StrictRefused(
+            ["the strict check refused the reload (x); the document was reset"], State.RESET
+        )
 
     sess2.load_document = refuse  # type: ignore[method-assign]
     body2 = _run_job(sess2, tir.THREE, tir.THREE_CMDS, try0_s=1).to_dict()
@@ -198,14 +226,22 @@ def test_c1_a_load_that_timed_out_or_was_refused_says_load_failed() -> None:
 def test_c1_a_second_check_that_disagrees() -> None:
     text = 'lemma a: "A" sorry\nlemma b: "B" sorry\nlemma c: "C" sorry\nlemma d: "D" sorry\n'
     cmds = tir.THREE_CMDS + [C(6, "lemma", 4), C(7, "sorry", 4, 14)]
-    patched = {"success": True, "commands": THREE_PATCHED["commands"] + [
-        C(8, "lemma", 4), C(9, "using", 4, 14), C(10, "by", 4, 22)]}
-    sess = _CheckSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans(),
-                       (4, "using a by simp"): _ans(),
-                       (6, "using a by simp"): _ans()},
-                      probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM, 6: tir.ATOM},
-                      hammer=_hammer({2: "using a by simp", 4: "using a by simp", 6: "using a by simp"}),
-                      reload_report=patched)
+    patched = {
+        "success": True,
+        "commands": THREE_PATCHED["commands"]
+        + [C(8, "lemma", 4), C(9, "using", 4, 14), C(10, "by", 4, 22)],
+    }
+    sess = _CheckSess(
+        {
+            (0, "by simp"): _ans(),
+            (2, "using a by simp"): _ans(),
+            (4, "using a by simp"): _ans(),
+            (6, "using a by simp"): _ans(),
+        },
+        probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM, 6: tir.ATOM},
+        hammer=_hammer({2: "using a by simp", 4: "using a by simp", 6: "using a by simp"}),
+        reload_report=patched,
+    )
     loads = [_failed(patched, 4), _failed(patched, 7)]  # load 1 rejects b's proof, load 2 c's
     plain = sess.load_document
 
@@ -239,10 +275,15 @@ def test_c1_the_job_s_own_exception_says_job_error() -> None:
 
 def _stopped(final: bool, **kw: Any) -> Dict[str, Any]:
     """b and c are found; c's step is slow: the stop waits for it."""
+
     def hammer(_s: Any, i: int, _g: int, _isar: bool) -> Any:
         if i == 4:
             time.sleep(0.3)
-        return {"found": True, "subgoals": 1, "results": [f"Try this: using {'a' if i == 2 else 'b'} by simp (1 ms)"]}
+        return {
+            "found": True,
+            "subgoals": 1,
+            "results": [f"Try this: using {'a' if i == 2 else 'b'} by simp (1 ms)"],
+        }
 
     sess = _chain()
     sess.hammer = hammer
@@ -263,8 +304,10 @@ def test_c1_a_delete_says_cancel_and_runs_the_check() -> None:
 
 
 def test_c1_a_release_a_close_and_the_reap_say_which_with_distinct_reasons() -> None:
-    bodies = {by: _stopped(False, stopped_by=by) for by in (
-        fill_ends.StoppedBy.RELEASE, fill_ends.StoppedBy.CLOSE, fill_ends.StoppedBy.REAP)}
+    bodies = {
+        by: _stopped(False, stopped_by=by)
+        for by in (fill_ends.StoppedBy.RELEASE, fill_ends.StoppedBy.CLOSE, fill_ends.StoppedBy.REAP)
+    }
     reasons = set()
     for by, body in bodies.items():
         assert _fields(body) == (by.value, "not_run", by.value)
@@ -311,10 +354,13 @@ def test_c1_the_release_and_close_routes_answer_with_their_end() -> None:
     try:
         for route in ("close", "release"):
             mgr = tfr._RecordingManager(tfr._Session(delay=0.5))  # pylint: disable=protected-access
-            app.dependency_overrides[get_session_manager] = (lambda m: (lambda: m))(mgr)
+            app.dependency_overrides[get_session_manager] = (lambda m: lambda: m)(mgr)
             with TestClient(app, raise_server_exceptions=False) as client:
-                r = client.post(f"/api/v1/sessions/{tfr.SID}/fill_sorries", json={"text": tfr.TEXT},
-                                headers=tfr.LEASE)
+                r = client.post(
+                    f"/api/v1/sessions/{tfr.SID}/fill_sorries",
+                    json={"text": tfr.TEXT},
+                    headers=tfr.LEASE,
+                )
                 assert r.status_code == 202
                 if route == "close":
                     r = client.delete(f"/api/v1/sessions/{tfr.SID}", headers=tfr.LEASE)
@@ -337,10 +383,13 @@ def test_c1_the_delete_route_answers_cancel() -> None:
     app.router.lifespan_context = tfr._no_lifespan  # pylint: disable=protected-access
     try:
         mgr = tfr._Manager(tfr._Session(delay=0.5))  # pylint: disable=protected-access
-        app.dependency_overrides[get_session_manager] = (lambda m: (lambda: m))(mgr)
+        app.dependency_overrides[get_session_manager] = (lambda m: lambda: m)(mgr)
         with TestClient(app, raise_server_exceptions=False) as client:
-            r = client.post(f"/api/v1/sessions/{tfr.SID}/fill_sorries", json={"text": tfr.TEXT},
-                            headers=tfr.LEASE)
+            r = client.post(
+                f"/api/v1/sessions/{tfr.SID}/fill_sorries",
+                json={"text": tfr.TEXT},
+                headers=tfr.LEASE,
+            )
             assert r.status_code == 202
             r = client.delete(f"/api/v1/sessions/{tfr.SID}/fill_sorries", headers=tfr.LEASE)
             assert r.status_code == 200, r.text
@@ -355,8 +404,14 @@ def test_c1_the_reaper_says_reap() -> None:
     out: List[Any] = []
 
     async def go() -> None:
-        job = sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
-                            max_total_s=60, provers="")
+        job = sm.fill.start_fill(
+            sess,
+            text=tfr.TEXT,
+            commands=tfr.REPORT["commands"],
+            timeout_s=5,
+            max_total_s=60,
+            provers="",
+        )
         await asyncio.sleep(0.01)
         sm.max_lease_age = 0.0
         sess.last_activity = 0.0
@@ -385,8 +440,14 @@ NONE = {"found": True, "subgoals": 1, "results": ["No proof found"]}
 
 
 def _two_subgoal_job(status: str, outcome: str) -> fs.FillJob:
-    job = fs.FillJob(session_id="s", text='lemma a: "A & B" sorry\n', timeout_s=5, max_total_s=60.0,
-                     provers="", targets=fs.extract_targets([C(0, "lemma", 1), C(1, "sorry", 1, 18)]))
+    job = fs.FillJob(
+        session_id="s",
+        text='lemma a: "A & B" sorry\n',
+        timeout_s=5,
+        max_total_s=60.0,
+        provers="",
+        targets=fs.extract_targets([C(0, "lemma", 1), C(1, "sorry", 1, 18)]),
+    )
     row = job.results[0]
     row.subgoals, row.outcome = 2, outcome
     row.per_subgoal = [fs.StepResult(1, "proved", "by simp", ms=10)]
@@ -411,7 +472,9 @@ def test_fill6_2b_a_cancelled_targets_proved_subgoal_keeps_its_method() -> None:
 def test_fill6_2_control_a_row_not_proved_after_a_proof_was_found_still_masks_it() -> None:
     for outcome in ("rests_on_sorry", "error"):
         row = _two_subgoal_job("done", outcome).to_dict()["results"][0]
-        assert row["per_subgoal"] == [{"i": 1, "outcome": outcome, "method": None, "ms": 10}], outcome
+        assert row["per_subgoal"] == [{"i": 1, "outcome": outcome, "method": None, "ms": 10}], (
+            outcome
+        )
 
 
 # --- FILL6-3: a poisoned job's own discard closes the job ------------------------------------------
@@ -461,14 +524,31 @@ def _split_job() -> Tuple[fs.FillJob, Any, List[Any]]:
     leaf 3 not tried (the job was cancelled)."""
     text = 'lemma a: "A" sorry\nlemma c: "C & D & E" sorry\n'
     cmds = [C(0, "lemma", 1), C(1, "sorry", 1, 14), C(2, "lemma", 2), C(3, "sorry", 2, 22)]
-    job = fs.FillJob(session_id="s", text=text, timeout_s=5, max_total_s=60.0, provers="",
-                     targets=fs.extract_targets(cmds))
+    job = fs.FillJob(
+        session_id="s",
+        text=text,
+        timeout_s=5,
+        max_total_s=60.0,
+        provers="",
+        targets=fs.extract_targets(cmds),
+    )
     t0, t1 = job.results
     t0.outcome, t0.replacement = "proved", "by simp"
     t1.stage, t1.split_k, t1.shape = fill_splits.STAGE_SPLIT, 3, "conj"
-    leaves = [fs.TargetResult(target=fs.SorryTarget(index=10 + 2 * i, host_index=9 + 2 * i, line=3 + i,
-                                                    node_line=4 + i, col=9, end_col=14, host_kind="subgoal"))
-              for i in range(3)]
+    leaves = [
+        fs.TargetResult(
+            target=fs.SorryTarget(
+                index=10 + 2 * i,
+                host_index=9 + 2 * i,
+                line=3 + i,
+                node_line=4 + i,
+                col=9,
+                end_col=14,
+                host_kind="subgoal",
+            )
+        )
+        for i in range(3)
+    ]
     leaves[0].outcome, leaves[0].replacement = "proved", "by simp"
     leaves[1].outcome = "none"
     leaves[2].reason = "the job was cancelled before this leaf was tried"
@@ -482,15 +562,35 @@ def test_fill6_4_a_reclosed_split_keeps_the_leaves_own_not_tried_cause() -> None
     """The final load rejects leaf 1's proof: the split is closed again with its leaves' own "not
     tried" cause, and says why the load took a leaf's proof."""
     from tests.fill import test_fill_row_model as a3  # pylint: disable=import-outside-toplevel
+
     job, t1, leaves = _split_job()
     assert t1.reason == "split into 3 leaves, 1 proved; 1 not tried (the job was cancelled)"
     cmd = a3.cmd
-    final = {"success": False, "commands": [
-        cmd(0, "lemma", 1), cmd(1, "by", 1, 14), cmd(2, "lemma", 2), cmd(3, "apply", 2, 22), cmd(4, "subgoal", 3),
-        cmd(5, "by", 3, 9, "failed", "Failed to apply proof method"), cmd(6, "subgoal", 4), cmd(7, "sorry", 4, 9),
-        cmd(8, "subgoal", 5), cmd(9, "sorry", 5, 9), cmd(10, "done", 6)]}
-    again = {"success": True, "commands": [cmd(0, "lemma", 1), cmd(1, "by", 1, 14), cmd(2, "lemma", 2),
-                                           cmd(3, "sorry", 2, 22)]}
+    final = {
+        "success": False,
+        "commands": [
+            cmd(0, "lemma", 1),
+            cmd(1, "by", 1, 14),
+            cmd(2, "lemma", 2),
+            cmd(3, "apply", 2, 22),
+            cmd(4, "subgoal", 3),
+            cmd(5, "by", 3, 9, "failed", "Failed to apply proof method"),
+            cmd(6, "subgoal", 4),
+            cmd(7, "sorry", 4, 9),
+            cmd(8, "subgoal", 5),
+            cmd(9, "sorry", 5, 9),
+            cmd(10, "done", 6),
+        ],
+    }
+    again = {
+        "success": True,
+        "commands": [
+            cmd(0, "lemma", 1),
+            cmd(1, "by", 1, 14),
+            cmd(2, "lemma", 2),
+            cmd(3, "sorry", 2, 22),
+        ],
+    }
     asyncio.run(fill_final.run(tir._FMgr().fill, job, a3.Sess({}, [final, again])))  # pylint: disable=protected-access
     assert t1.outcome == "none" and t1.replacement is None
     assert "1 not tried (the job was cancelled)" in t1.reason
@@ -507,6 +607,7 @@ def test_fill6_4_a_reclosed_split_keeps_the_leaves_own_not_tried_cause() -> None
 def _released(by: StoppedBy, *, proofs: bool) -> Dict[str, Any]:
     """c's step is slow; the end lands while it runs. ``proofs``: a and b are found (a proof to
     check); else no row has a proof."""
+
     def hammer(_s: Any, i: int, _g: int, _isar: bool) -> Any:
         if i == 4:
             time.sleep(0.3)
@@ -514,9 +615,11 @@ def _released(by: StoppedBy, *, proofs: bool) -> Dict[str, Any]:
             return {"found": True, "subgoals": 1, "results": ["Try this: using a by simp (1 ms)"]}
         return NONE
 
-    sess = _CheckSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans()},
-                      probes={0: dict(tir.ATOM, try0="by simp" if proofs else ""), 2: tir.ATOM, 4: tir.ATOM},
-                      hammer=hammer)
+    sess = _CheckSess(
+        {(0, "by simp"): _ans(), (2, "using a by simp"): _ans()},
+        probes={0: dict(tir.ATOM, try0="by simp" if proofs else ""), 2: tir.ATOM, 4: tir.ATOM},
+        hammer=hammer,
+    )
 
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
@@ -541,30 +644,46 @@ def test_rv6_2_a_release_a_close_and_the_reap_with_nothing_to_check_read_not_nee
 def test_rv6_2_a_memory_error_with_nothing_to_check_keeps_its_cause() -> None:
     """The memory word stays: after a memory error no new job is advised (owner Q5)."""
     body = _released(StoppedBy.MEMORY_ERROR, proofs=False)
-    assert (body["final_check"]["status"], body["final_check"]["cause"]) == ("not_run", "memory_error")
+    assert (body["final_check"]["status"], body["final_check"]["cause"]) == (
+        "not_run",
+        "memory_error",
+    )
 
 
 def test_rv6_2_a_discard_record_with_nothing_to_check_reads_not_needed() -> None:
     """The 404 record of a discard says the same as the job's own end would (``ended_record``)."""
-    job = fs.FillJob(session_id="s", text=tir.THREE, timeout_s=5, max_total_s=60.0, provers="",
-                     targets=fs.extract_targets(tir.THREE_CMDS))
+    job = fs.FillJob(
+        session_id="s",
+        text=tir.THREE,
+        timeout_s=5,
+        max_total_s=60.0,
+        provers="",
+        targets=fs.extract_targets(tir.THREE_CMDS),
+    )
     job.status, job.results[0].outcome = "running", "none"
     record = fill_rows.ended_record(job.to_dict(), "the job stopped: its prover died")
     assert record["stopped_by"] == "session_lost"
     assert (record["final_check"]["status"], record["final_check"]["cause"]) == ("not_needed", None)
     job.results[0].outcome, job.results[0].replacement = "proved", "by simp"  # control: a proof
     record = fill_rows.ended_record(job.to_dict(), "the job stopped: its prover died")
-    assert (record["final_check"]["status"], record["final_check"]["cause"]) == ("not_run", "session_lost")
+    assert (record["final_check"]["status"], record["final_check"]["cause"]) == (
+        "not_run",
+        "session_lost",
+    )
     body = dict(job.to_dict(), stopped_by="memory_error")  # a memory error keeps its word
     body["results"] = [dict(r, outcome="none", method=None) for r in body["results"]]
     record = fill_rows.ended_record(body, "the job stopped: its prover ran out of memory")
-    assert (record["final_check"]["status"], record["final_check"]["cause"]) == ("not_run", "memory_error")
+    assert (record["final_check"]["status"], record["final_check"]["cause"]) == (
+        "not_run",
+        "memory_error",
+    )
 
 
 # The caller-reporting audit's round C3 (AUDIT.md): a fill job outlives its discarded session
 # (G18); a lost session ends the job as an error, not as a cancellation, and says whose session
 # it was (G19); every fill row has a reason (G30); a document load whose reset fails discards the
 # session and says so (G21).
+
 
 def test_g19_a_lost_session_is_an_error_that_says_whose() -> None:
     job = _job()
@@ -583,8 +702,11 @@ def test_g19_a_cancelled_job_stays_cancelled() -> None:
     job.cancelled = True
     fill_cuts.close_rows(job)
     assert job.status == "cancelled"
-    assert all(r.reason == "cancelled before this sorry was tried" for r in job.results
-               if r.outcome == "skipped")
+    assert all(
+        r.reason == "cancelled before this sorry was tried"
+        for r in job.results
+        if r.outcome == "skipped"
+    )
 
 
 # The full-operation audit's merge gate (REVIEW_FULL_OPERATION.md §3), host side: one section
@@ -596,10 +718,20 @@ _CMDS = [_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=12)]
 
 def test_f11_cancel_job_returns_once_the_probe_left_the_session() -> None:
     async def go() -> Any:
-        s = _ProbeSession({(2, 1): {"found": True, "subgoals": 1, "results": ["No proof found"]}}, 0.5)
+        s = _ProbeSession(
+            {(2, 1): {"found": True, "subgoals": 1, "results": ["No proof found"]}}, 0.5
+        )
         mgr = _JobMgr()
-        mgr.fill.start_fill(s, text="lemma a: A sorry\n", commands=_CMDS, timeout_s=20, max_total_s=600,
-                       provers="", try0_s=5, nitpick_s=0)
+        mgr.fill.start_fill(
+            s,
+            text="lemma a: A sorry\n",
+            commands=_CMDS,
+            timeout_s=20,
+            max_total_s=600,
+            provers="",
+            try0_s=5,
+            nitpick_s=0,
+        )
         await asyncio.sleep(0.1)  # the probe is in its thread now; it never sets ``inflight``
         assert s.in_use
         cancelled = await mgr.fill.cancel_job(s.session_id)
@@ -616,7 +748,8 @@ def test_f11_release_still_busy_after_cancelling_says_the_job_was_cancelled(api)
             raise SessionBusyError("Session is busy and cannot be released")
 
     r = api(_Busy(_session(), {"status": "running", "filled": 0})).post(
-        f"/api/v1/sessions/{SID}/release", headers=LEASE)
+        f"/api/v1/sessions/{SID}/release", headers=LEASE
+    )
     body = r.json()
     assert r.status_code == 409 and body["error"] == "session_busy", r.text
     assert body["state"] == "unchanged" and "fill job was cancelled" in body["detail"], body
@@ -633,7 +766,8 @@ def test_f11_cancel_reaches_the_job_with_the_callers_session(api) -> None:  # no
 
     sess = _session()
     r = api(_Seen(sess, {"status": "running", "filled": 0})).post(
-        f"/api/v1/sessions/{SID}/release", headers=LEASE)
+        f"/api/v1/sessions/{SID}/release", headers=LEASE
+    )
     assert r.status_code == 200 and r.json()["fill_job"]["status"] == "cancelled", r.text
     assert seen["session"] is sess
 
@@ -641,7 +775,8 @@ def test_f11_cancel_reaches_the_job_with_the_callers_session(api) -> None:  # no
 def test_f11_the_admin_close_reports_the_job_it_cancelled(api, monkeypatch) -> None:  # noqa: F811
     monkeypatch.setattr(Server, "ADMIN_TOKEN", "admin-secret")
     r = api(_Releasing(_session(), {"status": "running", "filled": 0})).delete(
-        f"/api/v1/sessions/{SID}", headers={"X-Admin-Token": "admin-secret"})
+        f"/api/v1/sessions/{SID}", headers={"X-Admin-Token": "admin-secret"}
+    )
     body = r.json()
     assert r.status_code == 200 and body["fill_job"]["status"] == "cancelled", r.text
     assert "cancelled" in body["note"], body
@@ -655,6 +790,7 @@ def test_f11_an_admin_close_still_busy_says_the_job_was_cancelled(api, monkeypat
             raise SessionBusyError("Session is busy and cannot be closed")
 
     r = api(_Busy(_session(), {"status": "running", "filled": 0})).delete(
-        f"/api/v1/sessions/{SID}", headers={"X-Admin-Token": "admin-secret"})
+        f"/api/v1/sessions/{SID}", headers={"X-Admin-Token": "admin-secret"}
+    )
     body = r.json()
     assert r.status_code == 409 and body["fill_job"]["status"] == "cancelled", r.text

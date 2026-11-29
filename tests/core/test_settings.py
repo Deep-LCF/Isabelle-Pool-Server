@@ -34,9 +34,15 @@ def _start(env: Dict[str, str]) -> subprocess.CompletedProcess[str]:
     """The server's settings read at a start, in a process of their own (nothing else starts)."""
     clean = {k: v for k, v in os.environ.items() if not k.startswith("ISABELLE_")}
     clean.update(env, PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1")
-    return subprocess.run([sys.executable, "-c", "import server.app.core.config"],
-                          cwd=ROOT, env=clean, capture_output=True, text=True, timeout=120,
-                          check=False)
+    return subprocess.run(
+        [sys.executable, "-c", "import server.app.core.config"],
+        cwd=ROOT,
+        env=clean,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
 
 
 def _bad(model: Any, monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> str:
@@ -79,15 +85,25 @@ def test_a_bad_list_names_the_setting_and_the_bad_item(monkeypatch):
 
 
 def test_the_start_stops_with_one_error_naming_every_bad_setting():
-    done = _start({"ISABELLE_POOL_SIZE": "2O", "ISABELLE_ALLOW_ML_COMMANDS": "ture",
-                   "ISABELLE_REQUEST_TIMEOUT_CAP": "1h", "ISABELLE_HEAP_POOL_DIR": "",
-                   "ISABELLE_HEAP_POOL_ALLOWED_ROOTS": "rel"})
+    done = _start(
+        {
+            "ISABELLE_POOL_SIZE": "2O",
+            "ISABELLE_ALLOW_ML_COMMANDS": "ture",
+            "ISABELLE_REQUEST_TIMEOUT_CAP": "1h",
+            "ISABELLE_HEAP_POOL_DIR": "",
+            "ISABELLE_HEAP_POOL_ALLOWED_ROOTS": "rel",
+        }
+    )
     assert done.returncode != 0
     last = done.stderr.strip().splitlines()[-1]
     assert last.startswith("server.app.core.config.SettingsError: the server does not start: ")
-    for name in ("ISABELLE_POOL_SIZE='2O'", "ISABELLE_ALLOW_ML_COMMANDS='ture'",
-                 "ISABELLE_REQUEST_TIMEOUT_CAP='1h'", "ISABELLE_HEAP_POOL_DIR=''",
-                 "ISABELLE_HEAP_POOL_ALLOWED_ROOTS='rel'"):
+    for name in (
+        "ISABELLE_POOL_SIZE='2O'",
+        "ISABELLE_ALLOW_ML_COMMANDS='ture'",
+        "ISABELLE_REQUEST_TIMEOUT_CAP='1h'",
+        "ISABELLE_HEAP_POOL_DIR=''",
+        "ISABELLE_HEAP_POOL_ALLOWED_ROOTS='rel'",
+    ):
         assert name in last, (name, last)
 
 
@@ -99,10 +115,13 @@ def test_the_start_reads_good_values():
 # ---- the bool rule ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("word,value", [
-    *[(w, True) for w in ("1", "true", "True", "TRUE", "yes", "on", "t", "y", "Y")],
-    *[(w, False) for w in ("0", "false", "False", "no", "off", "f", "n", "N")],
-])
+@pytest.mark.parametrize(
+    "word,value",
+    [
+        *[(w, True) for w in ("1", "true", "True", "TRUE", "yes", "on", "t", "y", "Y")],
+        *[(w, False) for w in ("0", "false", "False", "no", "off", "f", "n", "N")],
+    ],
+)
 def test_the_bool_rule_is_pydantics(monkeypatch, word, value):
     monkeypatch.setenv("ISABELLE_HEAP_POOL_GC_IMAGES", word)
     assert HeapSettings().GC_IMAGES is value
@@ -128,8 +147,10 @@ def _scala_reads() -> Dict[str, str]:
     """Each setting the gateway reads, with the default it falls back to (``getOrElse``)."""
     found: Dict[str, str] = {}
     for path in SCALA.rglob("*.scala"):
-        for m in re.finditer(r'Repl_Settings\.get\("(ISABELLE_\w+)"\)[^\n]*?getOrElse\("?([^)"]+)"?\)',
-                             path.read_text(encoding="utf-8")):
+        for m in re.finditer(
+            r'Repl_Settings\.get\("(ISABELLE_\w+)"\)[^\n]*?getOrElse\("?([^)"]+)"?\)',
+            path.read_text(encoding="utf-8"),
+        ):
             found[m.group(1)] = m.group(2).rstrip("L")
     return found
 
@@ -145,9 +166,15 @@ def _fields_by_name() -> Dict[str, Any]:
 
 
 def test_every_setting_the_gateway_reads_is_declared_with_the_gateways_default():
-    declared = set(re.findall(r'"(ISABELLE_\w+)"', re.search(
-        r"NAMES: Set\[String\] = Set\(([^)]*)\)",
-        (SCALA / "gateway/repl_settings.scala").read_text(encoding="utf-8")).group(1)))
+    declared = set(
+        re.findall(
+            r'"(ISABELLE_\w+)"',
+            re.search(
+                r"NAMES: Set\[String\] = Set\(([^)]*)\)",
+                (SCALA / "gateway/repl_settings.scala").read_text(encoding="utf-8"),
+            ).group(1),
+        )
+    )
     fields = _fields_by_name()
     assert declared <= set(fields), sorted(declared - set(fields))
     reads = _scala_reads()
@@ -169,7 +196,9 @@ def test_the_gateways_numbers_are_read_in_their_spelling(monkeypatch):
     assert ReplSettings().SETTLE_TIMEOUT_S == 45.0
     assert GatewaySettings().PARALLEL_PROOFS == 0
     assert GatewaySettings().TEARDOWN_STEP_WAIT == 2.5
-    assert "a decimal" in _bad(GatewaySettings, monkeypatch, "ISABELLE_REPL_TEARDOWN_STEP_WAIT", "inf")
+    assert "a decimal" in _bad(
+        GatewaySettings, monkeypatch, "ISABELLE_REPL_TEARDOWN_STEP_WAIT", "inf"
+    )
 
 
 # ---- derived values, lists, the token -------------------------------------------------------

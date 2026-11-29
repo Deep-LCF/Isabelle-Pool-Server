@@ -12,6 +12,7 @@ fixes6 C3; ``claude-work/2026-11-24-review-round2-fixes5/FILL.md``, ``FILLEND.md
 FILL7-1 (the cut final re-read's ``held``), FILL7-3 (an unsupported candidate) and FILL7-6 (a split
 whose leaves a cut re-read dropped) went with the code design A removed.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -33,13 +34,30 @@ BUSY = "session busy: another operation held it"
 
 def _split_job(leaf2_reason: Any = None) -> Any:
     """lemma c: "C & D", split into 2 leaves: leaf 1 proved (``by simp``), leaf 2 not tried."""
-    job = fs.FillJob(session_id="s", text='lemma c: "C & D" sorry\n', timeout_s=5, max_total_s=60.0,
-                     provers="", targets=fs.extract_targets([C(0, "lemma", 1), C(1, "sorry", 1, 18)]))
+    job = fs.FillJob(
+        session_id="s",
+        text='lemma c: "C & D" sorry\n',
+        timeout_s=5,
+        max_total_s=60.0,
+        provers="",
+        targets=fs.extract_targets([C(0, "lemma", 1), C(1, "sorry", 1, 18)]),
+    )
     t = job.results[0]
     t.stage, t.split_k, t.shape = fill_splits.STAGE_SPLIT, 2, "conj"
-    leaves = [fs.TargetResult(target=fs.SorryTarget(index=3 + 2 * i, host_index=2 + 2 * i, line=2 + i,
-                                                    node_line=3 + i, col=9, end_col=14, host_kind="subgoal"))
-              for i in range(2)]
+    leaves = [
+        fs.TargetResult(
+            target=fs.SorryTarget(
+                index=3 + 2 * i,
+                host_index=2 + 2 * i,
+                line=2 + i,
+                node_line=3 + i,
+                col=9,
+                end_col=14,
+                host_kind="subgoal",
+            )
+        )
+        for i in range(2)
+    ]
     leaves[0].outcome, leaves[0].replacement = "proved", "by simp"
     leaves[1].reason = leaf2_reason
     job.leaf_results, job.leaves_by_split = leaves, {t.target.index: leaves}
@@ -48,10 +66,18 @@ def _split_job(leaf2_reason: Any = None) -> Any:
 
 #: the final load of _split_job's patched_text: leaf 1's proof fails there; then the text again,
 #: the split reverted to its sorry
-REJECT_LEAF1 = {"success": False, "commands": [
-    a3.cmd(0, "lemma", 1), a3.cmd(1, "apply", 1, 18), a3.cmd(2, "subgoal", 2),
-    a3.cmd(3, "by", 2, 9, "failed", "Failed to apply proof method"), a3.cmd(4, "subgoal", 3), a3.cmd(5, "sorry", 3, 9),
-    a3.cmd(6, "done", 4)]}
+REJECT_LEAF1 = {
+    "success": False,
+    "commands": [
+        a3.cmd(0, "lemma", 1),
+        a3.cmd(1, "apply", 1, 18),
+        a3.cmd(2, "subgoal", 2),
+        a3.cmd(3, "by", 2, 9, "failed", "Failed to apply proof method"),
+        a3.cmd(4, "subgoal", 3),
+        a3.cmd(5, "sorry", 3, 9),
+        a3.cmd(6, "done", 4),
+    ],
+}
 AGAIN = {"success": True, "commands": [a3.cmd(0, "lemma", 1), a3.cmd(1, "sorry", 1, 18)]}
 
 
@@ -60,7 +86,9 @@ AGAIN = {"success": True, "commands": [a3.cmd(0, "lemma", 1), a3.cmd(1, "sorry",
 
 def test_fill7_2_a_split_closed_again_names_its_leaves_own_reasons_not_the_load() -> None:
     job, t, leaves = _split_job(BUSY)
-    fill_splits.close_split(t, leaves, fill_splits.methods_of(t, leaves), None)  # the pass ended uncut
+    fill_splits.close_split(
+        t, leaves, fill_splits.methods_of(t, leaves), None
+    )  # the pass ended uncut
     assert t.reason == "split into 2 leaves, 1 proved" and t.cut_by is None
     asyncio.run(fill_final.run(tir._FMgr().fill, job, a3.Sess({}, [REJECT_LEAF1, AGAIN])))  # pylint: disable=protected-access
     assert "not tried (the final load" not in t.reason, t.reason
@@ -80,7 +108,10 @@ def test_fill7_4a_the_discard_record_gives_a_split_the_end_word_of_the_leaf_it_c
     record = fill_rows.ended_record(job.to_dict(), "the job stopped: its prover died")
     row = record["results"][0]
     assert row["cut_by"] == "session_lost"
-    assert [(lr["tried"], lr["cut_by"]) for lr in row["leaves"]] == [(True, None), (False, "session_lost")]
+    assert [(lr["tried"], lr["cut_by"]) for lr in row["leaves"]] == [
+        (True, None),
+        (False, "session_lost"),
+    ]
 
 
 def test_fill7_4a_a_split_with_no_leaf_cut_in_the_record_keeps_its_word() -> None:
@@ -92,9 +123,17 @@ def test_fill7_4a_a_split_with_no_leaf_cut_in_the_record_keeps_its_word() -> Non
     assert row["cut_by"] is None
 
 
-def test_fill7_4b_fillend7_3_the_record_of_a_discard_during_the_final_load_counts_its_loads() -> None:
-    job = fs.FillJob(session_id="s", text=a3.TWO, timeout_s=5, max_total_s=60.0, provers="",
-                     targets=fs.extract_targets(a3.TWO_CMDS))
+def test_fill7_4b_fillend7_3_the_record_of_a_discard_during_the_final_load_counts_its_loads() -> (
+    None
+):
+    job = fs.FillJob(
+        session_id="s",
+        text=a3.TWO,
+        timeout_s=5,
+        max_total_s=60.0,
+        provers="",
+        targets=fs.extract_targets(a3.TWO_CMDS),
+    )
     job.status, job.final_phase, job.final_loads = "running", True, 2
     assert fill_final.provisional(job)["loads"] == 2  # type: ignore[index]
     record = fill_rows.ended_record(job.to_dict(), "the job stopped: its prover died")
@@ -144,8 +183,16 @@ def test_c3_m9_a_split_the_budget_kept_from_its_pass_is_cut_by_max_total_s() -> 
     sess = a3.Sess({}, [], probes={0: tir.CONJ}, hammer=hammer)
 
     async def go() -> Any:
-        job = clock.sync(tir._start(tir._FMgr(), sess, a3.SPLIT, a3.SPLIT_CMDS,  # pylint: disable=protected-access
-                                    split=True, max_total_s=0.5))
+        job = clock.sync(
+            tir._start(
+                tir._FMgr(),
+                sess,
+                a3.SPLIT,
+                a3.SPLIT_CMDS,  # pylint: disable=protected-access
+                split=True,
+                max_total_s=0.5,
+            )
+        )
         while job.status not in a3.TERMINAL:
             await asyncio.sleep(0.01)
         return job.to_dict()
@@ -167,6 +214,7 @@ def test_c3_m10_a_split_reload_that_failed_cuts_the_split_with_load_failed() -> 
 
 def test_c3_m10b_a_split_reload_out_of_memory_cuts_the_split_with_memory_error() -> None:
     from tests.fill.test_fill_memory import _split_reload  # pylint: disable=import-outside-toplevel
+
     _sess, job = _split_reload(tir._FMgr())  # pylint: disable=protected-access
     assert job.to_dict()["results"][0]["cut_by"] == "memory_error"
 
@@ -178,8 +226,14 @@ def _done(reply: Dict[str, Any]) -> "concurrent.futures.Future[Any]":
 
 
 def _cancelled_job() -> Any:
-    job = fs.FillJob(session_id="s", text=a3.TWO, timeout_s=5, max_total_s=60.0, provers="",
-                     targets=fs.extract_targets(a3.TWO_CMDS))
+    job = fs.FillJob(
+        session_id="s",
+        text=a3.TWO,
+        timeout_s=5,
+        max_total_s=60.0,
+        provers="",
+        targets=fs.extract_targets(a3.TWO_CMDS),
+    )
     job.cancelled, job.stopped_by, job.status = True, StoppedBy.CANCEL, "cancelled"
     fill_cuts.close_rows(job)
     assert [r.cut_by for r in job.results] == [StoppedBy.CANCEL, StoppedBy.CANCEL]
@@ -189,22 +243,48 @@ def _cancelled_job() -> Any:
 def test_c3_m12_a_late_try0_proof_clears_the_cancel_word() -> None:
     job = _cancelled_job()
     row = job.results[0]
-    fill_results.late_probe(job, row, _done({"ok": True, "subgoals": 1, "goal": "A", "try0": "by simp",
-                                             "check": a3.clean(), "check_text": "by simp"}))
+    fill_results.late_probe(
+        job,
+        row,
+        _done(
+            {
+                "ok": True,
+                "subgoals": 1,
+                "goal": "A",
+                "try0": "by simp",
+                "check": a3.clean(),
+                "check_text": "by simp",
+            }
+        ),
+    )
     assert (row.outcome, row.cut_by) == ("proved", None)
 
 
 def test_c3_m19_a_late_sledgehammer_proof_clears_the_cancel_word() -> None:
     job = _cancelled_job()
-    fill_results.late_step(job, job.targets[1], 1, False, _done(
-        {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"], "check": a3.clean(),
-         "check_text": "by simp"}))
+    fill_results.late_step(
+        job,
+        job.targets[1],
+        1,
+        False,
+        _done(
+            {
+                "found": True,
+                "subgoals": 1,
+                "results": ["Try this: by simp (1 ms)"],
+                "check": a3.clean(),
+                "check_text": "by simp",
+            }
+        ),
+    )
     assert (job.results[1].outcome, job.results[1].cut_by) == ("proved", None)
 
 
 def test_c3_m17_the_final_load_s_reclose_keeps_the_split_s_cut_word() -> None:
     job, t, leaves = _split_job()
-    fill_splits.close_split(t, leaves, fill_splits.methods_of(t, leaves), "the job was cancelled", StoppedBy.CANCEL)
+    fill_splits.close_split(
+        t, leaves, fill_splits.methods_of(t, leaves), "the job was cancelled", StoppedBy.CANCEL
+    )
     assert t.cut_by is StoppedBy.CANCEL
     asyncio.run(fill_final.run(tir._FMgr().fill, job, a3.Sess({}, [REJECT_LEAF1, AGAIN])))  # pylint: disable=protected-access
     assert t.cut_by is StoppedBy.CANCEL and "1 not tried (the job was cancelled)" in t.reason
@@ -214,16 +294,29 @@ def test_c3_m18_a_split_whose_leaves_are_all_tried_has_no_cut_word() -> None:
     _job, t, leaves = _split_job()
     t.cut_by = StoppedBy.CANCEL  # a word from an earlier close
     leaves[1].outcome = "none"  # its late answer came after the cut
-    fill_splits.close_split(t, leaves, fill_splits.methods_of(t, leaves), "the job was cancelled", StoppedBy.CANCEL)
+    fill_splits.close_split(
+        t, leaves, fill_splits.methods_of(t, leaves), "the job was cancelled", StoppedBy.CANCEL
+    )
     assert t.cut_by is None
 
 
 def test_c3_m20_a_cancel_before_the_split_pass_cuts_the_split_with_cancel() -> None:
-    job = fs.FillJob(session_id="s", text=a3.SPLIT, timeout_s=5, max_total_s=60.0, provers="",
-                     targets=fs.extract_targets(a3.SPLIT_CMDS))
+    job = fs.FillJob(
+        session_id="s",
+        text=a3.SPLIT,
+        timeout_s=5,
+        max_total_s=60.0,
+        provers="",
+        targets=fs.extract_targets(a3.SPLIT_CMDS),
+    )
     t = job.results[0]
     t.per_subgoal = [fs.StepResult(1, "none")]
-    t.stage, t.outcome, t.replacement, t.split_k = fill_splits.STAGE_SPLIT, "split", fill_splits.split_skeleton(2), 2
+    t.stage, t.outcome, t.replacement, t.split_k = (
+        fill_splits.STAGE_SPLIT,
+        "split",
+        fill_splits.split_skeleton(2),
+        2,
+    )
     job.cancelled, job.stopped_by = True, StoppedBy.CANCEL
     fill_cuts.close_rows(job)
     assert t.replacement is None and t.cut_by is StoppedBy.CANCEL
@@ -231,8 +324,14 @@ def test_c3_m20_a_cancel_before_the_split_pass_cuts_the_split_with_cancel() -> N
 
 def test_c3_m21_a_rows_cut_word_is_the_end_that_stopped_the_job() -> None:
     for by in (StoppedBy.RELEASE, StoppedBy.MEMORY_ERROR):
-        job = fs.FillJob(session_id="s", text=a3.TWO, timeout_s=5, max_total_s=60.0, provers="",
-                         targets=fs.extract_targets(a3.TWO_CMDS))
+        job = fs.FillJob(
+            session_id="s",
+            text=a3.TWO,
+            timeout_s=5,
+            max_total_s=60.0,
+            provers="",
+            targets=fs.extract_targets(a3.TWO_CMDS),
+        )
         job.cancelled, job.stopped_by = True, by
         job.error = "a memory error stopped the job" if by is StoppedBy.MEMORY_ERROR else None
         fill_cuts.close_rows(job)
@@ -251,11 +350,13 @@ def test_c2_m8_the_deletes_404_is_read_for_the_requests_lease_not_the_sessions()
     from server.app.api.v1.routes import fill as rf  # pylint: disable=import-outside-toplevel
     from server.app.smallstep import session_ops  # pylint: disable=import-outside-toplevel
     from tests.fill.test_fill_end_record import _GoneMgr  # pylint: disable=import-outside-toplevel
+
     mgr = _GoneMgr()
     sess = tir._FSess()  # pylint: disable=protected-access
     sess.lease_id = "B"  # the next holder's
     mgr.get_session = lambda sid, lease_id=None, require_lease=True: (_ for _ in ()).throw(  # type: ignore
-        mgr.missing(sid, lease_id))
+        mgr.missing(sid, lease_id)
+    )
     mgr.note_ended(sess.session_id, "its prover died", "A", fill_job={"status": "error"})
 
     def as_request(lease: str) -> Any:

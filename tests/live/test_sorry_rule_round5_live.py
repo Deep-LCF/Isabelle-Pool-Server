@@ -29,8 +29,16 @@ import pytest
 
 from .support import Api, LiveSession
 
-FILL = {"mode": "document", "timeout_s": 2, "max_total_s": 120, "try0_s": 2, "nitpick_s": 0,
-        "isar": False, "split": False, "provers": "simp"}
+FILL = {
+    "mode": "document",
+    "timeout_s": 2,
+    "max_total_s": 120,
+    "try0_s": 2,
+    "nitpick_s": 0,
+    "isar": False,
+    "split": False,
+    "provers": "simp",
+}
 
 
 def _wait(s: LiveSession, deadline_s: float = 240.0) -> Dict[str, Any]:
@@ -63,21 +71,23 @@ def _lemma(body: Dict[str, Any], name: str) -> Dict[str, Any]:
 
 def _row(body: Dict[str, Any], line: int) -> Dict[str, Any]:
     row = {r["line"]: r for r in body["results"]}[line]
-    print(f"\nline {line}: outcome={row['outcome']} method={row['method']!r} rests_on={row['rests_on']} "
-          f"confirmed={row['confirmed']} reason={row['reason']!r}")
+    print(
+        f"\nline {line}: outcome={row['outcome']} method={row['method']!r} rests_on={row['rests_on']} "
+        f"confirmed={row['confirmed']} reason={row['reason']!r}"
+    )
     return row
 
 
 OVER = [
     'lemma bad_ind2: "P (0::nat) \\<Longrightarrow> (\\<And>n. P n \\<Longrightarrow> P (Suc (Suc n))) \\<Longrightarrow> P m" sorry',  # 2
-    'lemma t: "(m::nat) + 0 = m"',                          # 3
-    "proof (induct m rule: bad_ind2)",                      # 4
-    "  case 1",                                             # 5
-    "  show ?case by simp",                                 # 6
-    "next",                                                 # 7
-    "  case (2 n)",                                         # 8
-    '  define k where "k = Suc (Suc n)"',                   # 9
-    '  have hk: "k + 0 = k" by simp',                       # 10
+    'lemma t: "(m::nat) + 0 = m"',  # 3
+    "proof (induct m rule: bad_ind2)",  # 4
+    "  case 1",  # 5
+    "  show ?case by simp",  # 6
+    "next",  # 7
+    "  case (2 n)",  # 8
+    '  define k where "k = Suc (Suc n)"',  # 9
+    '  have hk: "k + 0 = k" by simp',  # 10
 ]
 
 
@@ -100,15 +110,23 @@ def test_rv63_over_the_interactive_sledgehammer_offers_the_proof(api: Api) -> No
     only, Rv63Over, …", the same in every mode). `/sledgehammer_at` hosts on the command at the
     line's first non-blank column (Document_Utils.command_containing_line): `using hk k_def` gets
     a line of its own, so the query runs where the facts are chained."""
-    text = "\n".join(["theory Rv63HOver imports Main begin", 'sledgehammer_params [provers = "simp"]',
-                      *OVER, "  show ?case",  # 12
-                      "  using hk k_def"])  # 13: the host; the document ends here
+    text = "\n".join(
+        [
+            "theory Rv63HOver imports Main begin",
+            'sledgehammer_params [provers = "simp"]',
+            *OVER,
+            "  show ?case",  # 12
+            "  using hk k_def",
+        ]
+    )  # 13: the host; the document ends here
     with api.session(label="live-r5-a2-Rv63HOver") as s:
         assert s.document(text).status_code == 200
         at = s.post("sledgehammer_at", {"line": 13, "subgoal": 1, "timeout_s": 10}, timeout=200)
     b = at.json()
-    print(f"\nRv63HOver: {at.status_code} found={b.get('found')} outcome={b.get('outcome')} "
-          f"method={b.get('method')!r} rests_on_sorry={b.get('rests_on_sorry')}")
+    print(
+        f"\nRv63HOver: {at.status_code} found={b.get('found')} outcome={b.get('outcome')} "
+        f"method={b.get('method')!r} rests_on_sorry={b.get('rests_on_sorry')}"
+    )
     assert at.status_code == 200, at.text[:400]
     assert b["found"] is True and b["outcome"] == "proved" and b["method"], b
     assert b["rests_on_sorry"] == [] and b["retry"] is None, b
@@ -116,18 +134,28 @@ def test_rv63_over_the_interactive_sledgehammer_offers_the_proof(api: Api) -> No
     assert any(b["method"] in r for r in b["results"]), b  # the method stays shown
 
 
-CHAIN = ['lemma oc: "\\<exists>n. n < (0::nat)"',                 # 2
-         "proof -",                                               # 3
-         '  obtain k :: nat where hk: "k < 0" sorry',             # 4: false; stays sorry
-         "  show ?thesis"]                                        # 5
+CHAIN = [
+    'lemma oc: "\\<exists>n. n < (0::nat)"',  # 2
+    "proof -",  # 3
+    '  obtain k :: nat where hk: "k < 0" sorry',  # 4: false; stays sorry
+    "  show ?thesis",
+]  # 5
 
 
 @pytest.mark.both_modes
 def test_rv68_chain_the_fill_row_is_proved_and_its_lemma_rests_on_sorry(api: Api) -> None:
-    body = _fill(api, "Rv68Chain", [*CHAIN, "  proof -",
-                                    '    obtain j :: nat where hj: "j < 0" using hk by blast',
-                                    "    show ?thesis using hj sorry",  # 8: the target
-                                    "  qed", "qed"])
+    body = _fill(
+        api,
+        "Rv68Chain",
+        [
+            *CHAIN,
+            "  proof -",
+            '    obtain j :: nat where hj: "j < 0" using hk by blast',
+            "    show ?thesis using hj sorry",  # 8: the target
+            "  qed",
+            "qed",
+        ],
+    )
     assert _row(body, 4)["outcome"] != "proved"
     row = _row(body, 8)
     assert row["outcome"] == "proved" and row["method"], row
@@ -136,8 +164,12 @@ def test_rv68_chain_the_fill_row_is_proved_and_its_lemma_rests_on_sorry(api: Api
 
 
 @pytest.mark.both_modes
-def test_a_direct_use_of_the_obtain_sorry_fact_is_proved_and_its_lemma_rests_on_sorry(api: Api) -> None:
-    body = _fill(api, "Rv68Direct", [*CHAIN[:3], "  show ?thesis using hk sorry", "qed"])  # 5: target
+def test_a_direct_use_of_the_obtain_sorry_fact_is_proved_and_its_lemma_rests_on_sorry(
+    api: Api,
+) -> None:
+    body = _fill(
+        api, "Rv68Direct", [*CHAIN[:3], "  show ?thesis using hk sorry", "qed"]
+    )  # 5: target
     row = _row(body, 5)
     assert row["outcome"] == "proved" and row["method"], row
     lemma = _lemma(body, "oc")
@@ -146,13 +178,18 @@ def test_a_direct_use_of_the_obtain_sorry_fact_is_proved_and_its_lemma_rests_on_
 
 @pytest.mark.both_modes
 def test_a_fact_derived_from_a_have_sorry_is_refused(api: Api) -> None:
-    body = _fill(api, "Rv68HaveSorry", [
-        'lemma t: "(7::nat) > 50"',                      # 2
-        "proof -",                                       # 3
-        '  have hk: "(7::nat) > 100" sorry',             # 4: false; stays sorry
-        '  have h5: "(7::nat) > 50" using hk by simp',   # 5
-        "  show ?thesis using h5 sorry",                 # 6: the target
-        "qed"])
+    body = _fill(
+        api,
+        "Rv68HaveSorry",
+        [
+            'lemma t: "(7::nat) > 50"',  # 2
+            "proof -",  # 3
+            '  have hk: "(7::nat) > 100" sorry',  # 4: false; stays sorry
+            '  have h5: "(7::nat) > 50" using hk by simp',  # 5
+            "  show ?thesis using h5 sorry",  # 6: the target
+            "qed",
+        ],
+    )
     assert _row(body, 4)["outcome"] != "proved"
     row = _row(body, 6)
     assert row["outcome"] != "proved" and row["method"] is None, row

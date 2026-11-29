@@ -91,6 +91,7 @@ heap_build_seconds = Histogram(
 
 # --- current-state gauges (produced per scrape) --------------------------
 
+
 class SessionPoolCollector(Collector):
     """Yield pool/memory/gateway gauges from ``get_lru_info()`` on each scrape."""
 
@@ -116,26 +117,41 @@ class SessionPoolCollector(Collector):
             fam.add_metric([], float(mb) * 1024.0 * 1024.0)  # MB -> bytes
             return fam
 
-        yield g("isabelle_pool_server_sessions_active", "Active sessions in pool", "active_sessions")
-        yield g("isabelle_pool_server_sessions_busy", "Sessions processing a request", "busy_sessions")
+        yield g(
+            "isabelle_pool_server_sessions_active", "Active sessions in pool", "active_sessions"
+        )
+        yield g(
+            "isabelle_pool_server_sessions_busy", "Sessions processing a request", "busy_sessions"
+        )
         yield g("isabelle_pool_server_sessions_leased", "Leased sessions", "leased_sessions")
         yield g("isabelle_pool_server_pool_size", "Configured max pool size", "max_pool_size")
-        yield g("isabelle_pool_server_max_concurrent_sledgehammer",
-                "Concurrent sledgehammer limit", "max_concurrent_sledgehammer")
-        yield g_bytes("isabelle_pool_server_memory_used_bytes", "Container memory used (cgroup)", "memory_used_mb")
-        yield g_bytes("isabelle_pool_server_memory_limit_bytes", "Container memory limit (cgroup)", "memory_limit_mb")
-        yield g("isabelle_pool_server_memory_pressure_pct", "Container memory pressure %", "memory_pressure_pct")
+        yield g(
+            "isabelle_pool_server_max_concurrent_sledgehammer",
+            "Concurrent sledgehammer limit",
+            "max_concurrent_sledgehammer",
+        )
+        yield g_bytes(
+            "isabelle_pool_server_memory_used_bytes",
+            "Container memory used (cgroup)",
+            "memory_used_mb",
+        )
+        yield g_bytes(
+            "isabelle_pool_server_memory_limit_bytes",
+            "Container memory limit (cgroup)",
+            "memory_limit_mb",
+        )
+        yield g(
+            "isabelle_pool_server_memory_pressure_pct",
+            "Container memory pressure %",
+            "memory_pressure_pct",
+        )
         state = GaugeMetricFamily(
             "isabelle_pool_server_memory_state",
             "Memory tier: 0 ok, 1 warning, 2 critical, -1 unknown",
         )
         state.add_metric(
             [],
-            float(
-                {"ok": 0, "warning": 1, "critical": 2}.get(
-                    str(info.get("memory_state")), -1
-                )
-            ),
+            float({"ok": 0, "warning": 1, "critical": 2}.get(str(info.get("memory_state")), -1)),
         )
         yield state
         rss = GaugeMetricFamily(
@@ -143,16 +159,16 @@ class SessionPoolCollector(Collector):
             "Resident size of the sessions' ML processes (+ children), by lease state",
             labels=["leased"],
         )
-        rss.add_metric(
-            ["true"], float(info.get("sessions_rss_leased_mb") or 0.0) * 1024.0 * 1024.0
-        )
+        rss.add_metric(["true"], float(info.get("sessions_rss_leased_mb") or 0.0) * 1024.0 * 1024.0)
         rss.add_metric(
             ["false"],
             float(info.get("sessions_rss_unleased_mb") or 0.0) * 1024.0 * 1024.0,
         )
         yield rss
 
-        gw = GaugeMetricFamily("isabelle_pool_server_gateway_up", "1 if the REPL gateway is alive, else 0")
+        gw = GaugeMetricFamily(
+            "isabelle_pool_server_gateway_up", "1 if the REPL gateway is alive, else 0"
+        )
         gw.add_metric([], 1.0 if info.get("gateway_alive") else 0.0)
         yield gw
 

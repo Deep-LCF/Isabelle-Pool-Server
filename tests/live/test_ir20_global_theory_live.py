@@ -17,8 +17,11 @@ TRUE = 'theory {n} imports Main begin\nlemma t: "True" by simp\nend\n'
 
 
 def _big(api: Api, name: str, text: str) -> object:
-    return api.http.post("/api/v1/sessions/bigstep", timeout=900,
-                         json={"theory_name": name, "theory": text, "field": "HOL"})
+    return api.http.post(
+        "/api/v1/sessions/bigstep",
+        timeout=900,
+        json={"theory_name": name, "theory": text, "field": "HOL"},
+    )
 
 
 @pytest.mark.parametrize("name", ["Main", "Complex_Main", "Pure"])

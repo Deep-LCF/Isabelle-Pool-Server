@@ -30,10 +30,10 @@ ROUTES: Dict[str, str] = {
     # IR-2: the _def / _ref index variants and the define_ML family
     "antiq_ML_def": f'text {OC}@{{ML_def {OC}0); val _ = warning "ips-r3-live"; (0{CC}}}{CC}',
     "antiq_ML_ref": f'text {OC}@{{ML_ref {OC}0); val _ = warning "ips-r3-live"; (0{CC}}}{CC}',
-    "antiq_define_ML_type": f'text {OC}@{{define_ML_type {OC}int{CC}}}{CC}',
+    "antiq_define_ML_type": f"text {OC}@{{define_ML_type {OC}int{CC}}}{CC}",
     "antiq_control_ML_def": f'text {OC}\\<^ML_def>{OC}0); val _ = warning "ips-r3-live"; (0{CC}{CC}',
     # IR-3: an escaped back-quote does not end an alt-string
-    "backquote_escape": 'lemma `\\`(*` ML ' + OC + 'warning "ips-r3-live"' + CC,
+    "backquote_escape": "lemma `\\`(*` ML " + OC + 'warning "ips-r3-live"' + CC,
     # IR-15: @{lemma} runs its method inside document text
     "antiq_lemma": f'text {OC}@{{lemma "True" by (tactic {TAC})}}{CC}',
 }
@@ -54,9 +54,14 @@ def test_round3_route_is_refused_on_every_text_route(api: Api, name: str) -> Non
         assert cmd.status_code == 422, ("commands", cmd.text[:300])
         doc = s.document(_theory(f"R3_{name}_doc", text), timeout=60)
         assert doc.status_code == 422, ("document", doc.text[:300])
-    big = api.http.post("/api/v1/sessions/bigstep",
-                        json={"theory_name": f"R3_{name}_big",
-                              "theory": _theory(f"R3_{name}_big", text), "field": "HOL"})
+    big = api.http.post(
+        "/api/v1/sessions/bigstep",
+        json={
+            "theory_name": f"R3_{name}_big",
+            "theory": _theory(f"R3_{name}_big", text),
+            "field": "HOL",
+        },
+    )
     assert big.status_code == 422, ("bigstep", big.text[:300])
 
 
@@ -65,7 +70,9 @@ def test_a_cartouche_in_method_position_and_words_in_text_stay_allowed(api: Api)
     `cartouche` method source, and the word inside a longer text is not a name."""
     with api.session(label="live-r3-allowed") as s:
         s.enter("R3_Allowed")
-        r = s.verify_chunk('text \\<open>We avoid the tactic method and ML here.\\<close>\n'
-                           'lemma ok: "True" by simp')
+        r = s.verify_chunk(
+            "text \\<open>We avoid the tactic method and ML here.\\<close>\n"
+            'lemma ok: "True" by simp'
+        )
         assert r.status_code == 200, r.text[:300]
         assert r.json().get("success") is True, r.text[:300]

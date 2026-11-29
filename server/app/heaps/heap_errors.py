@@ -7,13 +7,22 @@ from typing import Optional
 
 from server.app.errors import Retry, State
 
-__all__ = ["HeapPoolError", "HeapNotFound", "HeapCrossGroup", "HeapBuildInProgress", "HeapNotReady",
-           "HeapCheckFailed", "HeapBuildFailed", "HeapRejected"]
+__all__ = [
+    "HeapPoolError",
+    "HeapNotFound",
+    "HeapCrossGroup",
+    "HeapBuildInProgress",
+    "HeapNotReady",
+    "HeapCheckFailed",
+    "HeapBuildFailed",
+    "HeapRejected",
+]
 
 
 class HeapPoolError(Exception):
     """Base error for heap-pool operations; every class states its answer's four parts
     (server/app/errors.py)."""
+
     status_code = 500
     error_word = "heap_error"
     state = State.UNKNOWN
@@ -30,6 +39,7 @@ class HeapNotFound(HeapPoolError):
 
 class HeapCrossGroup(HeapPoolError):
     """The named heap exists, but in another task group (isolation rule)."""
+
     status_code = 403
     error_word = "heap_cross_group"
     state = State.UNCHANGED
@@ -38,6 +48,7 @@ class HeapCrossGroup(HeapPoolError):
 
 class HeapBuildInProgress(HeapPoolError):
     """A build of this project is running: nothing was started; poll its status."""
+
     status_code = 409
     error_word = "heap_build_in_progress"
     state = State.UNCHANGED
@@ -47,6 +58,7 @@ class HeapBuildInProgress(HeapPoolError):
 
 class HeapNotReady(HeapPoolError):
     """Entry exists but is building/failed/stale — not usable for sessions."""
+
     status_code = 422
     error_word = "heap_not_ready"
     state = State.UNCHANGED
@@ -62,6 +74,7 @@ class HeapCheckFailed(HeapPoolError):
     """Isabelle's check that a heap is current gave no answer (it could not start, ended with
     neither verdict nor error, or ran past its time): nothing was started, and the heap's status
     is unchanged."""
+
     status_code = 502
     error_word = "heap_check_failed"
     state = State.UNCHANGED
@@ -70,6 +83,7 @@ class HeapCheckFailed(HeapPoolError):
 
 class HeapBuildFailed(HeapPoolError):
     """The project's build failed (its sources, as Isabelle read them): the client's input."""
+
     status_code = 422
     error_word = "heap_build_failed"
     state = State.UNCHANGED

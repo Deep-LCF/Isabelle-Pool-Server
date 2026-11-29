@@ -49,6 +49,7 @@ It raises ``ValueError`` with a client-readable message; the Pydantic models sur
 that as HTTP 422, the router as ``HTTPException(422)``. The validators of names and paths
 are ``server/app/core/validate.py``.
 """
+
 from __future__ import annotations
 
 import re
@@ -60,7 +61,7 @@ from server.app.strict.diagnostic_guard import _DANGEROUS_RE, find_ml_antiquotat
 # --------------------------------------------------------------------------
 # 1. Code-execution guard
 
-_CARTOUCHE_OPEN = "‹"   # ‹
+_CARTOUCHE_OPEN = "‹"  # ‹
 _CARTOUCHE_CLOSE = "›"  # ›
 _ASCII_OPEN = "\\<open>"
 _ASCII_CLOSE = "\\<close>"
@@ -75,7 +76,7 @@ def _decode_escape(text: str, i: int, quote: str) -> tuple[str, int]:
     nxt = text[i + 1] if i + 1 < len(text) else ""
     if nxt in (quote, "\\"):
         return nxt, i + 2
-    digits = text[i + 1:i + 4]
+    digits = text[i + 1 : i + 4]
     if len(digits) == 3 and digits.isdigit() and int(digits) <= 255:
         return chr(int(digits)), i + 4
     return "\\" + nxt, i + 2
