@@ -1,12 +1,12 @@
-# The fast checks before a commit (CLAUDE.md, "Building & Testing"); CI runs the import rules
-# and the whole unit suite (.github/workflows/ci.yml).
+# The fast checks before a commit (CLAUDE.md, "Building & Testing"); CI runs the import rules,
+# the format check, the lint and the whole unit suite (.github/workflows/ci.yml).
 #   pre-commit install            # once per clone: the checks run on every `git commit`
 #   pre-commit run --all-files    # the whole tree
 # The local hooks run in the environment pre-commit is started from: the dev install
 # (pip install -e ".[mcp,dev]" -e ./client; on the host, the conda env IsabelleGym).
-# No hook rewrites a file: trailing-whitespace and end-of-file-fixer are left out until the
-# formatter comes, since they would change files today. The formatter and the type check come
-# here as hooks of their own when they exist.
+# Three hooks rewrite a file: trailing-whitespace, end-of-file-fixer and ruff-format; run the
+# commit again after they did. Line endings are left as they are. The type check comes here as a
+# hook of its own when it exists.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -15,6 +15,23 @@ repos:
       - id: check-toml
       - id: check-merge-conflict
       - id: check-added-large-files
+      # Left as they are: tests/fixtures/ (recorded output the tests compare) and init.thy (its
+      # bytes are in the sorry-check record's pin, tests/fixtures/sorry_check_record.txt).
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+        exclude: ^(tests/fixtures/|server/repl/thys/init\.thy$)
+      - id: end-of-file-fixer
+        exclude: ^(tests/fixtures/|server/repl/thys/init\.thy$)
+  # The same ruff version as the dev extra's pin; what it checks is [tool.ruff] in
+  # pyproject.toml. Python files only: ruff format would also rewrite Python code inside Markdown,
+  # and notebooks are not formatted.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.5
+    hooks:
+      - id: ruff-check
+        types_or: [python, pyi]
+      - id: ruff-format
+        types_or: [python, pyi]
   - repo: local
     hooks:
       - id: lint-imports

@@ -53,14 +53,14 @@ Design rationale for the architecture lives in `docs/DESIGN_CHOICES.md`; the liv
 - **Web framework**: FastAPI + Uvicorn. **HTTP client**: `httpx`.
 - **Metrics**: `prometheus-client`, `prometheus-fastapi-instrumentator`; Prometheus + Grafana + cAdvisor in compose.
 - **MCP**: `mcp>=1.14.1,<2` (the `mcp` extra in `pyproject.toml`; mcp 2.0 removed `mcp.server.fastmcp`; older versions do not pass `Optional[Context]` to a tool).
-- **Formatting/linting/type-checking**: `black` (88), `isort` (profile black), `pylint`, `mypy --strict`.
+- **Formatting/linting/type-checking**: `ruff` (format and lint, 100 columns; it replaces black and isort), `pylint`, `mypy --strict`.
 - **Testing**: `pytest` (~380 unit tests, no Isabelle needed).
 
 ## Key configuration files
 
 | File | Purpose |
 |------|---------|
-| `pyproject.toml` | setuptools package `isabelle-pool-server` (packages: `server*` only); the **single dependency list** — runtime deps (`fastapi[standard]`, `py4j`, prometheus, `psutil`, `pydantic-settings`) + extras `mcp`, `dev`; tool config for black/isort/mypy/pylint/pytest/coverage. `[tool.pytest.ini_options] addopts = ""` — pytest adds no coverage flags by itself. |
+| `pyproject.toml` | setuptools package `isabelle-pool-server` (packages: `server*` only); the **single dependency list** — runtime deps (`fastapi[standard]`, `py4j`, prometheus, `psutil`, `pydantic-settings`) + extras `mcp`, `dev`; tool config for ruff/mypy/pylint/pytest/coverage. `[tool.pytest.ini_options] addopts = ""` — pytest adds no coverage flags by itself. |
 | `client/pyproject.toml` | The async client is its own distribution (`pip install -e ./client`), httpx only. |
 | `deploy/Dockerfile` | `python:3.12-slim` + fontconfig (no JDK — Isabelle's bundled one compiles the backend via `isabelle scala_build`) + Isabelle tarball for the build arch (x86-64 or ARM, mirror fallback with a 1 MB/s floor); installs deps, runs `server/repl/Admin/init`, `gradlew build`. `CMD` is `server/repl/Admin/container_entrypoint.sh`, which **starts the server**. |
 | `docker-compose.yml` | Services `isabelle-pool-server` (builds natively for the host arch — do not pin `platform: linux/amd64`, qemu emulation makes Isabelle 5–20x slower), `prometheus`, `grafana`, `cadvisor`; `env_file: .env`; named volume `isabelle_user_data` → `/root/.isabelle`; `mem_limit: 14g` so the cgroup memory gate bites at a known ceiling. |
@@ -228,8 +228,8 @@ The rules, checked when the server (or an MCP server) starts: a boolean is pydan
 
 ## Code style guidelines
 
-- **Python formatting**: `black`, line length 88. **Imports**: `isort`, `profile = "black"`.
-- **Type checking**: `mypy --strict` with `import-untyped` disabled. **Linting**: `pylint`; disabled globally: `import-error`, `line-too-long`.
+- **Python formatting**: `ruff format`, line length 100. **Imports**: ruff's import order (`I`; first-party `server`, `client`, `mcp_servers`, `deploy`, `tests`).
+- **Type checking**: `mypy --strict` with `import-untyped` disabled. **Linting**: `ruff check` (`[tool.ruff.lint] select` in `pyproject.toml`) and `pylint`; pylint's disabled globally: `import-error`, `line-too-long`.
 - **Scala formatting**: `scalafmt` 3.8.3, Scala 3 dialect, max column 100.
 - Most server files start with `from __future__ import annotations`.
 - Use the logging helpers in `server/app/core/logging.py` and the `logging_context(session_id=..., field=...)` context manager for structured logs.
@@ -261,13 +261,13 @@ Live smoke scripts against a running server live under `claude-work/<task>/` (gi
 Static checks:
 
 ```bash
-black server client mcp_servers
-isort server client mcp_servers
+ruff format
+ruff check
 mypy server client mcp_servers
 pylint server client mcp_servers
 ```
 
-CI (`.github/workflows/ci.yml`, every push and pull request, Python 3.11 and 3.12 on `ubuntu-latest`) runs the dev install, `python -m pytest -q -p no:cacheprovider --ignore=tests/live` and `lint-imports`; no Isabelle, no Docker, no secrets. `.pre-commit-config.yaml` holds the fast checks (`lint-imports`, `tests/repo/`, the YAML, TOML, merge-conflict and large-file checks of `pre-commit-hooks`; none rewrites a file), run in the dev install:
+CI (`.github/workflows/ci.yml`, every push and pull request, Python 3.11 and 3.12 on `ubuntu-latest`) runs the dev install, `python -m pytest -q -p no:cacheprovider --ignore=tests/live`, `lint-imports`, `ruff format --check` and `ruff check`; no Isabelle, no Docker, no secrets. `.pre-commit-config.yaml` holds the fast checks (`lint-imports`, `tests/repo/`, ruff's `ruff-check` and `ruff-format`, the YAML, TOML, merge-conflict, large-file, trailing-whitespace and end-of-file checks of `pre-commit-hooks`; `ruff-format` and the two whitespace hooks rewrite a file they find wrong), run in the dev install:
 
 ```bash
 pre-commit install            # once per clone
