@@ -50,10 +50,19 @@ def test_a_bare_kill_by_signal_9_answers_a_death_whose_sender_is_unknown(api: Ap
         r = s.post("commands", {"command": 'lemma k1: "True" by simp', "timeout": 30}, timeout=150)
         body = r.json()
         print("\nkilled step answer:", r.status_code, json.dumps(body)[:1200])
-        assert r.status_code == 200 and body["error_kind"] == "prover_died", body
+        # Two documented answers, the same judgement of the death in each: the step finds the
+        # dead prover itself (200, prover_died), or the sweep found it first and discarded the
+        # session (404 session_gone; the step did not run).
+        if r.status_code == 200:
+            assert body["error_kind"] == "prover_died", body
+            said = body["error"]
+        else:
+            assert r.status_code == 404 and body["error"] == "session_gone", body
+            assert body["call_ran"] is False, body
+            said = body["detail"]
         assert body["state"] == "discarded" and body["retry"] == "new_session", body
-        assert "killed by signal 9" in body["error"] and "137" in body["error"], body
-        assert "cannot tell who sent it" in body["error"], body
+        assert "killed by signal 9" in said and "137" in said, body
+        assert "cannot tell who sent it" in said, body
         assert body["killed_by"] == "signal_9" and body["memory_cause"] == "unknown", body
         nxt = s.info()
         print("next call:", nxt.status_code, nxt.text[:600])

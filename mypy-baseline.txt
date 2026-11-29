@@ -185,8 +185,6 @@ server/app/api/v1/routes/execution.py:0: error: Function is missing a return typ
 server/app/api/v1/routes/execution.py:0: error: Function is missing a return type annotation  [no-untyped-def]
 server/app/api/v1/routes/execution.py:0: error: Function is missing a return type annotation  [no-untyped-def]
 server/app/api/v1/routes/execution.py:0: error: Function is missing a return type annotation  [no-untyped-def]
-server/app/api/v1/routes/health.py:0: error: "failure_response" gets multiple values for keyword argument "status"  [misc]
-server/app/api/v1/routes/health.py:0: error: Argument "status" to "failure_response" has incompatible type "str"; expected "int"  [arg-type]
 server/app/api/v1/routes/health.py:0: error: Function is missing a return type annotation  [no-untyped-def]
 server/app/api/v1/routes/health.py:0: error: Function is missing a return type annotation  [no-untyped-def]
 server/app/api/v1/routes/health.py:0: error: Function is missing a return type annotation  [no-untyped-def]
