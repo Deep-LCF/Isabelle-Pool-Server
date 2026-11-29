@@ -35,8 +35,9 @@ dev = [
     "pytest",
     "pytest-cov",
     "pylint",
-    "isort",
-    "black",
+    # The formatter and the linter (the import order and the line length included; [tool.ruff]
+    # below), pinned: the same version as the ruff hooks of .pre-commit-config.yaml.
+    "ruff==0.17.5",
     "mypy",
     # The layering gate (tests/repo/test_import_layers.py; [tool.importlinter] below), pinned.
     # 2.16 is the last release from the original repository (2.17 moved it; PyPI flags the
@@ -63,10 +64,13 @@ ignore-paths = [
 disable = [
     # super-linter cannot install dependencies
     "import-error",
-    # Code lines already checked by black and length of strings doesn't need to be capped
-    # (will interfere with expect tests)
+    # ruff checks the line length (E501, [tool.ruff.lint] below)
     "line-too-long",
 ]
+
+[tool.pylint.format]
+# The same limit as ruff's, for a run with line-too-long enabled.
+max-line-length = 100
 
 [tool.mypy]
 disable_error_code = [
@@ -74,11 +78,29 @@ disable_error_code = [
 ]
 strict = true
 
-[tool.isort]
-profile = "black"
+# The formatter and the linter: `ruff format` and `ruff check` (CLAUDE.md, "Building & Testing").
+# Ruff skips what .gitignore ignores (its default, kept).
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+include = [
+    "server/**/*.py",
+    "client/**/*.py",
+    "mcp_servers/**/*.py",
+    "deploy/**/*.py",
+    "tests/**/*.py",
+    "examples/**/*.py",
+]
+# Notebooks are not formatted or linted, also when a hook names one.
+extend-exclude = ["*.ipynb"]
 
-[tool.black]
-line-length = 88
+[tool.ruff.lint]
+# Ruff's default set (E4, E7, E9, F), the import order (I), the line length (E501) and the
+# invalid escape sequences (W605: a future Python rejects them).
+select = ["E4", "E7", "E9", "F", "I", "E501", "W605"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["server", "client", "mcp_servers", "deploy", "tests"]
 
 [tool.coverage.run]
 source = ["server", "client"]
