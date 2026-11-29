@@ -267,7 +267,7 @@ mypy | mypy-baseline filter   # mypy against its baseline, mypy-baseline.txt (ma
 pylint server client mcp_servers
 ```
 
-CI (`.github/workflows/ci.yml`, every push and pull request, Python 3.11 and 3.12 on `ubuntu-latest`) runs the dev install, `python -m pytest -q -p no:cacheprovider --ignore=tests/live`, `lint-imports`, `ruff format --check` and `ruff check`; no Isabelle, no Docker, no secrets. `.pre-commit-config.yaml` holds the fast checks (`lint-imports`, `tests/repo/`, ruff's `ruff-check` and `ruff-format`, the YAML, TOML, merge-conflict, large-file, trailing-whitespace and end-of-file checks of `pre-commit-hooks`; `ruff-format` and the two whitespace hooks rewrite a file they find wrong), run in the dev install:
+CI (`.github/workflows/ci.yml`, every push and pull request, Python 3.11 and 3.12 on `ubuntu-latest`) runs the dev install, `python -m pytest -q -p no:cacheprovider --ignore=tests/live`, `lint-imports`, `ruff format --check`, `ruff check` and `mypy | mypy-baseline filter`; no Isabelle, no Docker, no secrets. `.pre-commit-config.yaml` holds the fast checks (`lint-imports`, the type check, `tests/repo/`, ruff's `ruff-check` and `ruff-format`, the YAML, TOML, merge-conflict, large-file, trailing-whitespace and end-of-file checks of `pre-commit-hooks`; `ruff-format` and the two whitespace hooks rewrite a file they find wrong), run in the dev install:
 
 ```bash
 pre-commit install            # once per clone

@@ -1,7 +1,7 @@
-# The unit suite, the import rules, the format check and the lint on every push and pull request
-# (CLAUDE.md, "Building & Testing"). No Isabelle, no Docker, no secrets: the unit suite fakes the
-# backend, and the tests that read /proc run natively on the Linux runner. The live layer
-# (tests/live/) stays local. The same fast checks run before a commit through
+# The unit suite, the import rules, the format check, the lint and the type check on every push and
+# pull request (CLAUDE.md, "Building & Testing"). No Isabelle, no Docker, no secrets: the unit
+# suite fakes the backend, and the tests that read /proc run natively on the Linux runner. The live
+# layer (tests/live/) stays local. The same fast checks run before a commit through
 # .pre-commit-config.yaml.
 name: CI
 
@@ -44,4 +44,8 @@ jobs:
         run: ruff format --check
       - name: Lint
         run: ruff check
-      # The type check comes here, a step of its own, when it exists.
+      # mypy, the version the dev extra pins ([tool.mypy] in pyproject.toml), against its baseline
+      # (mypy-baseline.txt): a new error fails, and so does a fixed one the baseline still lists
+      # (`mypy | mypy-baseline sync` drops it). The step's exit status is mypy-baseline's.
+      - name: Type check
+        run: mypy | mypy-baseline filter

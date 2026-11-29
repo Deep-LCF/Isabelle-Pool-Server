@@ -206,10 +206,11 @@ once per clone: `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 **CI and pre-commit:** `.github/workflows/ci.yml` runs on every push and pull request, on
 `ubuntu-latest` with Python 3.11 and 3.12: the dev install (`pip install -e ".[mcp,dev]" -e ./client`),
 the unit suite (`python -m pytest -q -p no:cacheprovider --ignore=tests/live`), `lint-imports`,
-`ruff format --check` and `ruff check`. No Isabelle, no Docker, no secrets: the unit suite fakes the
-backend, and the `/proc` tests run natively on the Linux runner; the live layer stays local.
-`.pre-commit-config.yaml` holds the fast checks: `lint-imports`, the repository gates (`tests/repo/`,
-a few seconds), ruff's `ruff-check` and `ruff-format` (the dev pin's version) and the YAML, TOML,
+`ruff format --check`, `ruff check` and the type check (`mypy | mypy-baseline filter`). No Isabelle,
+no Docker, no secrets: the unit suite fakes the backend, and the `/proc` tests run natively on the
+Linux runner; the live layer stays local. `.pre-commit-config.yaml` holds the fast checks:
+`lint-imports`, the type check (as CI runs it, a few seconds), the repository gates (`tests/repo/`, a
+few seconds), ruff's `ruff-check` and `ruff-format` (the dev pin's version) and the YAML, TOML,
 merge-conflict, large-file, trailing-whitespace and end-of-file checks of `pre-commit-hooks`.
 `ruff-format`, `trailing-whitespace` and `end-of-file-fixer` rewrite a file they find wrong: commit
 again after they did. Its local hooks run in the environment pre-commit is started from (the dev
@@ -218,7 +219,6 @@ install; on the host, `IsabelleGym`):
 pre-commit install            # once per clone: the checks run on every git commit
 pre-commit run --all-files    # the whole tree
 ```
-The type check joins both as a step and a hook of its own when it exists.
 
 **Tests** (`tests/`, about 2800 unit tests, no Isabelle needed — they stub the backend/HTTP layer).
 They are organised by component (round 8, 2026-11-28): `tests/<component>/` holds the tests of

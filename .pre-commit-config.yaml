@@ -1,12 +1,11 @@
 # The fast checks before a commit (CLAUDE.md, "Building & Testing"); CI runs the import rules,
-# the format check, the lint and the whole unit suite (.github/workflows/ci.yml).
+# the format check, the lint, the type check and the whole unit suite (.github/workflows/ci.yml).
 #   pre-commit install            # once per clone: the checks run on every `git commit`
 #   pre-commit run --all-files    # the whole tree
 # The local hooks run in the environment pre-commit is started from: the dev install
 # (pip install -e ".[mcp,dev]" -e ./client; on the host, the conda env IsabelleGym).
 # Three hooks rewrite a file: trailing-whitespace, end-of-file-fixer and ruff-format; run the
-# commit again after they did. Line endings are left as they are. The type check comes here as a
-# hook of its own when it exists.
+# commit again after they did. Line endings are left as they are.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -40,6 +39,14 @@ repos:
         language: system
         pass_filenames: false
         files: ^((server|client|mcp_servers)/.*\.py|pyproject\.toml)$
+      # The whole of server, client and mcp_servers, as CI checks it (a few seconds; mypy's cache,
+      # .mypy_cache, makes a second run quicker), against mypy-baseline.txt.
+      - id: mypy
+        name: type check (mypy against mypy-baseline.txt)
+        entry: bash -c 'mypy | mypy-baseline filter'
+        language: system
+        pass_filenames: false
+        files: ^((server|client|mcp_servers)/.*\.py|pyproject\.toml|mypy-baseline\.txt)$
       - id: repo-gates
         name: repository gates (tests/repo)
         entry: python -m pytest -q -p no:cacheprovider tests/repo
