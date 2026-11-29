@@ -60,6 +60,14 @@ def _served() -> Set[Tuple[str, str]]:
     return out
 
 
+def test_the_api_documents_packages_are_in_the_lock() -> None:
+    """``openapi.json`` is the lock's: each package whose version shapes it is pinned there, so
+    an environment tells whether it is the lock's."""
+    lock = website.LOCK.read_text(encoding="utf-8")
+    for name in website.SCHEMA_PACKAGES:
+        assert re.search(rf'^name = "{re.escape(name)}"\nversion = "[^"]+"', lock, re.M), name
+
+
 def test_every_operation_is_on_exactly_one_category_page() -> None:
     pages = {slug: website.PAGES / "endpoints" / f"{slug}.md" for slug in _category_slugs()}
     found: Counter[Tuple[str, str]] = Counter()

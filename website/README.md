@@ -19,6 +19,12 @@ Run them from the repository root: the Snippets extension finds its files from t
 `python -m deploy.website` again; a serve picks up the new page. `--strict` makes every warning,
 a broken link or anchor among them, fail the build.
 
+`docs/endpoints/openapi.json` is the API document as the lock's FastAPI and pydantic write it
+(their versions change its JSON). In an environment with other versions of them
+(`SCHEMA_PACKAGES` in `deploy/website.py`) the generator neither compares nor writes that one
+file, and says so; CI installs the lock and does both. Every other generated page is the same in
+both.
+
 ## What is where
 
 | Path | What it holds | Who writes it |

@@ -19,7 +19,10 @@ Two kinds of output:
   does not exist stops the run.
 
 The pages show the code's defaults: the run drops every ``ISABELLE_*`` variable of its own
-environment before it imports the server and the MCP servers, whose settings read them.
+environment before it imports the server and the MCP servers, whose settings read them. The API
+document's JSON (``openapi.json``) also depends on the FastAPI and pydantic versions, so it is the
+lock's: an environment with other versions (``SCHEMA_PACKAGES``) neither compares nor writes it,
+and says so; CI, which installs the lock, does both.
 """
 
 from __future__ import annotations
@@ -1367,6 +1370,31 @@ def generated() -> Dict[Path, str]:
     return {**endpoint_pages(doc), **mcp_pages(doc), **state_tables(), **news_list()}
 
 
+#: The packages whose versions shape the API document's JSON (a newer FastAPI writes more of
+#: its validation error's schema): the committed ``openapi.json`` is the one the lock gives.
+SCHEMA_PACKAGES = ("fastapi", "pydantic", "pydantic-core", "starlette")
+LOCK = ROOT / "pylock.dev.toml"
+OPENAPI = PAGES / "endpoints" / "openapi.json"
+
+
+def not_the_lock() -> List[str]:
+    """The schema packages this environment has at another version than the lock's, as
+    ``name installed (lock: version)``; empty in the lock's environment (CI's)."""
+    from importlib.metadata import PackageNotFoundError, version  # noqa: PLC0415
+
+    text = LOCK.read_text(encoding="utf-8")
+    out = []
+    for name in SCHEMA_PACKAGES:
+        m = re.search(rf'^name = "{re.escape(name)}"\nversion = "([^"]+)"', text, re.M)
+        try:
+            installed = version(name)
+        except PackageNotFoundError:
+            installed = "none"
+        if m is None or installed != m.group(1):
+            out.append(f"{name} {installed} (lock: {m.group(1) if m else 'none'})")
+    return out
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -1380,6 +1408,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"broken link: {exc}")
         return 1
     files = generated()
+    other = not_the_lock()
+    if other:  # the API document's JSON is the lock's: neither compared nor written here
+        del files[OPENAPI]
+        print(
+            f"{OPENAPI.relative_to(ROOT)} left as it is: this environment is not the lock's "
+            f"({', '.join(other)}); the lock's environment (CI) checks and writes it"
+        )
     if args.check:
         stale = [
             p
