@@ -173,7 +173,7 @@ export PYTHONPATH="$PWD:${PYTHONPATH:-}"
 ```
 
 **Requirements:**
-- Python 3.12+ (3.10+ for local dev, Docker uses 3.12)
+- Python 3.11+ (`requires-python >=3.11`; Docker uses 3.12; Python 3.10 is past its end of life and the code relies on 3.11's `TimeoutError`)
 - No JDK: Isabelle bundles its own (a foreign `JAVA_HOME` breaks it)
 - Isabelle2026 (the version the Dockerfile builds; 2025-2 and earlier do not build this backend) installed and on PATH as `isabelle`
 - Scala 3 (compiled by Isabelle's bundled toolchain)
@@ -194,7 +194,7 @@ mypy server client mcp_servers    # Type check (strict=true, disable import-unty
 ```
 
 **CI and pre-commit:** `.github/workflows/ci.yml` runs on every push and pull request, on
-`ubuntu-latest` with Python 3.10, 3.11 and 3.12: the dev install (`pip install -e ".[mcp,dev]" -e ./client`),
+`ubuntu-latest` with Python 3.11 and 3.12: the dev install (`pip install -e ".[mcp,dev]" -e ./client`),
 the unit suite (`python -m pytest -q -p no:cacheprovider --ignore=tests/live`) and `lint-imports`. No
 Isabelle, no Docker, no secrets: the unit suite fakes the backend, and the `/proc` tests run natively
 on the Linux runner; the live layer stays local. `.pre-commit-config.yaml` holds the fast checks:
@@ -539,7 +539,7 @@ Session caching can be enabled to reuse initialized sessions for the same import
 
 **pip install -e . fails with dependency issues**
 - Ensure pip is upgraded: pip install --upgrade pip.
-- Runtime deps (pyproject.toml): fastapi[standard] (brings uvicorn, httpx, watchfiles), py4j, prometheus-client, prometheus-fastapi-instrumentator, psutil (>=7.2.2,<8; the process trees), pydantic-settings (>=2.14,<3; 2.14 runs on Python 3.10, later releases need 3.11).
+- Runtime deps (pyproject.toml): fastapi[standard] (brings uvicorn, httpx, watchfiles), py4j, prometheus-client, prometheus-fastapi-instrumentator, psutil (>=7.2.2,<8; the process trees), pydantic-settings (>=2.14,<3).
 - Extras: `mcp` (`mcp>=1.14.1,<2` — mcp 2.0 removed `mcp.server.fastmcp`; older versions do not pass `Optional[Context]` to a tool, MCP-2), `dev` (pytest, black, isort, pylint, mypy, pre-commit).
 
 ## File Structure Summary

@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "isabelle-pool-server-client"
 version = "0.1.0"
 description = "Async HTTP client for the Isabelle Pool Server (httpx only; no server code)."
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = ["httpx"]
 
 # The import name stays `client` (e.g. `from client.async_client import

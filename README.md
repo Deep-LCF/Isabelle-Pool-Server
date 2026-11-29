@@ -225,7 +225,7 @@ memory protocol and a smoke test without an agent are in
   conventions, environment variables), [docs/FEATURE_INVENTORY.md](docs/FEATURE_INVENTORY.md).
 - Tests: `pytest` from the repo root (about 2800 cases, no Isabelle needed). CI
   ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the unit suite and the import rules
-  (`lint-imports`) on every push and pull request, on Python 3.10, 3.11 and 3.12; the live layer
+  (`lint-imports`) on every push and pull request, on Python 3.11 and 3.12; the live layer
   stays local. `pre-commit install` once per clone runs the fast checks
   ([.pre-commit-config.yaml](.pre-commit-config.yaml)) before each commit, in the dev install.
 

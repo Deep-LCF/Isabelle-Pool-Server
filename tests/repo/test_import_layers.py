@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import List
 
@@ -23,7 +24,6 @@ PRODUCT = [(ROOT / "server" / "app", "server.app")]
 
 
 def _layer_modules() -> List[str]:
-    tomllib = pytest.importorskip("tomllib", reason="tomllib is Python 3.11+")
     config = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["tool"]["importlinter"]
     names: List[str] = []
     for contract in config["contracts"]:

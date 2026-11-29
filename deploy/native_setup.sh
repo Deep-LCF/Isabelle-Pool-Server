@@ -129,6 +129,8 @@ fi
 command -v fc-match >/dev/null || note "WARNING: fontconfig missing — Isabelle's JVM needs it (see deploy/apt_packages.txt)"
 PYTHON="$(command -v python3 || command -v python || true)"
 [[ -n "$PYTHON" ]] || die "python3 not found"
+"$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 11))' \
+  || die "Python 3.11 or newer is needed, found $("$PYTHON" --version 2>&1) (docs/INSTALL_MANUAL.md)"
 ok "python: $("$PYTHON" --version 2>&1)"
 
 # ---------------------------------------------------------------- python env
