@@ -17,15 +17,12 @@ A class constant beside the fields (``ClassVar``) is a fixed number, not a setti
 
 import os
 import re
+import tomllib
 from functools import cached_property
 from typing import Annotated, Any, ClassVar, Dict, Final, Iterator, List, Optional, Tuple, TypeVar
 
 from pydantic import AfterValidator, BeforeValidator, Field, ValidationError
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
-
-
-class API:
-    VERSION: Final = "0.1.0"
 
 
 class _Settings(BaseSettings):
@@ -109,6 +106,20 @@ def _heap_roots(value: Any) -> Any:
 
 def _default_sledgehammer_slots() -> int:
     return max(1, min(8, (os.cpu_count() or 4) // 8))
+
+
+def _release_version() -> str:
+    """The release's version: ``[project] version`` of ``pyproject.toml``, its one source. The
+    server runs from its checkout (it loads ``server/repl/`` at run time), so the file is beside
+    it in the container, on a native install and in an editable install alike. An installed
+    package's metadata is not read: the image installs no package, and an editable install's
+    metadata keeps the version of its install until it is reinstalled."""
+    with open(os.path.join(_REPO_ROOT, "pyproject.toml"), "rb") as f:
+        return str(tomllib.load(f)["project"]["version"])
+
+
+class API:
+    VERSION: Final = _release_version()
 
 
 # ---------------------------------------------------------------------------------------------
