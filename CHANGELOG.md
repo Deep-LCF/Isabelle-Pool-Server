@@ -14,6 +14,23 @@ This release reworks how the server answers its callers, guards its host and man
 replaces several of its own mechanisms with Isabelle's. No route was added or removed. Entries
 marked **BREAKING** need action from a caller, a client or an operator written against 1.0.0.
 
+**Upgrading from 1.0.0.** `deploy/setup.sh` and `deploy/native_setup.sh` keep an existing `.env`,
+and a `.env` made from 1.0.0's `.env.example` sets five values that 2.0.0 changes. Until you change
+them, an upgraded install keeps 1.0.0's behaviour there:
+
+- `ISABELLE_ALLOW_ML_COMMANDS=false`: the strict mode stays (2.0.0's default is permissive).
+- `ISABELLE_SERVER_HOST=0.0.0.0`: a native install still listens on every interface (2.0.0's
+  default is `127.0.0.1`; inside the container, `docker-compose.yml` sets `0.0.0.0` either way).
+- `ISABELLE_MAX_LEASE_AGE=600`: a lease still ends 10 minutes after its last use (default 7200 s).
+- `ISABELLE_BACKEND_EXIT_TIMEOUT=60.0`: a close stops waiting for the gateway's teardown before
+  its 120 s bound (default 120 s).
+- `ISABELLE_REPL_SUBGOALS_TIMEOUT=5`: the state queries and the probes after a report keep a 5 s
+  budget (default 20 s).
+
+Compare your `.env` with the new `.env.example` (for example `diff .env .env.example`) and keep or
+drop each value on purpose. Settings 2.0.0 no longer reads are ignored (see Removed). A `.env` made
+from 1.0.0's `.env.example` passes 2.0.0's checks of the values at the start.
+
 ### Added
 
 - Every error answer carries `error` (a word to branch on), `detail` (text for people), `state`
@@ -21,12 +38,22 @@ marked **BREAKING** need action from a caller, a client or an operator written a
   `retry` (whether a retry helps: `safe`, `after_seconds`, `larger_timeout`, `change_input`,
   `new_session`, `check_state`, `never` or `unknown`). A retry that should wait also carries
   `retry_after_s` and a `Retry-After` header. `detail` keeps its text.
-- New error words: 409 `session_busy`, `sledgehammer_slots_busy`, `snapshot_outdated`,
-  `fill_in_flight`, `theory_already_begun`, `nothing_to_roll_back`, `bigstep_busy`, `heap_busy`;
-  422 `strict_refused`, `theory_name_refused`, `header_unreadable`, `invalid_request`; 404
-  `session_gone`, `session_poisoned`, `checkpoint_unknown`; 502 `backend_error`,
-  `checkpoint_not_saved`, `heap_check_failed`; 503 `bigstep_time_cut`, `build_killed`; 504
-  `header_timed_out`, `backend_timeout_running`.
+- New `error` words (1.0.0 had seven: `fill_in_flight`, `gateway_unavailable`, `header_failed`,
+  `imports_not_covered`, `memory_pressure`, `no_fill_job`, `pool_full`):
+  - 400 `lease_or_admin_token_required`;
+  - 403 `admin_token_required`, `lease_invalid`, `heap_cross_group`;
+  - 404 `session_not_found`, `session_gone`, `session_poisoned`, `checkpoint_unknown`,
+    `no_report`, `heap_not_found`, `not_found`; 405 `method_not_allowed`;
+  - 409 `session_busy`, `sledgehammer_slots_busy`, `snapshot_outdated`, `theory_already_begun`,
+    `nothing_to_roll_back`, `bigstep_busy`, `heap_busy`, `heap_build_in_progress`;
+  - 422 `invalid_request`, `invalid_name`, `invalid_theory_name`, `strict_refused`,
+    `theory_name_refused`, `header_unreadable`, `heap_not_ready`, `heap_rejected`,
+    `heap_build_failed`;
+  - 500 `internal_error`, `session_error`, `session_start_failed`, `heap_error`;
+  - 502 `backend_error`, `checkpoint_not_saved`, `heap_check_failed`;
+  - 503 `bigstep_time_cut`, `build_killed`, `not_ready` (`/readyz`);
+  - 504 `backend_timeout`, `backend_timeout_running`, `header_timed_out`;
+  - `http_<status>` for any other answer of the web framework itself.
 - Step, chunk, document and big-step answers carry `state`, `retry` and `note`.
 - Step, chunk and document answers carry `used_sorry`, `oracles` and `failed_proofs`, in both
   modes. `used_sorry` is true when the text uses `sorry` or adds a fact that rests on one, an
@@ -90,14 +117,18 @@ marked **BREAKING** need action from a caller, a client or an operator written a
 - **BREAKING:** the default mode is permissive (`ISABELLE_ALLOW_ML_COMMANDS` defaults to `true`):
   ML runs as in Isabelle, and a client can run code as the server's account. To keep refusing ML,
   set `ISABELLE_ALLOW_ML_COMMANDS=false`.
-- The strict mode refuses more: ML tactics and antiquotations, file IO, `code_printing` and
-  `axiomatization` (422); the cheat options and unnamed goals (422 `strict_refused`); a fact that
+- The strict mode refuses more (1.0.0 already refused the ML and file commands and
+  `axiomatization`): the `tactic` and `raw_tactic` methods, `code_printing` and the ML
+  antiquotations (422); the cheat options and unnamed goals (422 `strict_refused`); a fact that
   rests on an oracle other than `sorry` fails its step, and every failed step is rolled back.
-  Strict big-step also refuses `sorry`. The strict mode is best effort, with known holes, and not
-  a guard against an adversarial client.
+  Strict big-step also refuses a `sorry` that an in-text `quick_and_dirty` would let through, and
+  any fact resting on an oracle. The strict mode is best effort, with known holes, and not a guard
+  against an adversarial client.
 - **BREAKING:** the server listens on `127.0.0.1` by default (1.0.0: `0.0.0.0`). To serve other
   machines from a native install, set `ISABELLE_SERVER_HOST=0.0.0.0` behind a firewall, or use an
-  SSH tunnel or the Unix socket.
+  SSH tunnel or the Unix socket. (A `.env` from 1.0.0 keeps `0.0.0.0`: see above.)
+- **BREAKING:** no browser origin may call the API by default (1.0.0 allowed every origin, with
+  credentials). A browser client on another origin needs its origin in `ISABELLE_CORS_ORIGINS`.
 - **BREAKING:** `docker-compose.yml` publishes every port (8000, 9090, 3000, 8080) on the host's
   `127.0.0.1` only. To reach one from another machine, change its port mapping.
 - **BREAKING:** `docker-compose.yml` mounts the checkout read-only; `logs/`, `server/repl/lib/` and
@@ -105,7 +136,8 @@ marked **BREAKING** need action from a caller, a client or an operator written a
   the container must write elsewhere.
 - **BREAKING:** the turnkey image runs with
   `-p 127.0.0.1:8000:8000 -e ISABELLE_SERVER_HOST=0.0.0.0`; without the `-e`, nothing reaches the
-  server. Use the run line `deploy/export_turnkey.sh` prints.
+  server. Use the run line `deploy/export_turnkey.sh` prints. Its lease age is the default, 7200 s
+  (1.0.0's turnkey image set 600 s).
 - **BREAKING:** a setting whose value its type does not accept stops the start, with one error
   that names every such setting (1.0.0 read an unknown boolean word as false). Booleans accept
   `1`/`0`, `true`/`false`, `yes`/`no`, `on`/`off`, `t`/`f`, `y`/`n`; a setting the gateway also
@@ -113,16 +145,29 @@ marked **BREAKING** need action from a caller, a client or an operator written a
 - **BREAKING:** every `isabelle` process the server starts (the gateway, big-step, heap builds)
   gets only `HOME`, `PATH`, `USER` and `LOGNAME` from the server's environment. Isabelle settings
   that used to arrive through the environment go into `$ISABELLE_HOME_USER/etc/settings`.
+- **BREAKING:** sessions and builds no longer read the server account's Isabelle preferences
+  file (`$ISABELLE_HOME_USER/etc/preferences`); options set there no longer apply. Threads and
+  parallel proofs are IPS's own settings (`ISABELLE_SESSION_THREADS`, `ISABELLE_PARALLEL_PROOFS`).
 - Every `isabelle` process is started as `$ISABELLE_HOME/bin/isabelle`; big-step no longer takes
   `isabelle` from `PATH`.
-- **BREAKING:** some status codes changed. A backend error is 502 `backend_error` with Isabelle's
-  own line (was 500); a malformed session id is 404 (was 500); restoring an unknown checkpoint is
-  404 `checkpoint_unknown` (was 200 with `success: false`); a rollback past a document load is 409
-  (1.0.0 emptied the document). Branch on the status and the `error` word, not on text.
-- **BREAKING:** a step, chunk, document load or `enter_theory` whose prover runs out of memory
-  answers 503 `memory_pressure`, with the call undone (1.0.0: 200 with `error_kind: "memory"`).
-  Only Poly/ML's own out-of-memory record decides it, never the message text, and only that call
-  is affected. Handle 503 on these routes.
+- **BREAKING:** some status codes changed. Branch on the status and the `error` word, not on
+  text:
+  - a backend error is 502 `backend_error` with Isabelle's own line (was 500), also for a failed
+    `/state` or `/subgoals` read (was 500 with the text in `error`);
+  - a malformed session id is 404 `session_not_found` (was 500);
+  - restoring an unknown checkpoint is 404 `checkpoint_unknown`, and a restore the backend failed
+    502 `backend_error` (both were 200 with `success: false`);
+  - a checkpoint save that failed is 502 `checkpoint_not_saved` (was 500);
+  - a rollback past a document load, or before a theory was entered, is 409
+    `nothing_to_roll_back` (1.0.0 emptied the document, or answered 200 `success: true`);
+  - a heap build that failed or timed out is 422 `heap_build_failed` (was 500).
+- **BREAKING:** an `error` field that held free text now holds a word, and the text moved to
+  `detail` (the rollback's 409, a failed `/state` or `/subgoals` read). Read `detail` for the text.
+- **BREAKING:** a step, chunk, document load, `enter_theory` or fill job load whose prover runs out
+  of memory answers 503 `memory_pressure`, with the call undone (1.0.0: 200 with
+  `error_kind: "memory"`; `enter_theory`: 500). A prover found dead of memory, on any route, also
+  answers 503 `memory_pressure`, with `state: discarded`. Only Poly/ML's own out-of-memory record
+  decides it, never the message text, and only that call is affected. Handle 503 on these routes.
 - **BREAKING:** in a 503 `memory_pressure`, `state` says what the call left and the memory tier
   moved to `memory_state`; `retry` is `unknown`, and neither it nor 503 `pool_full` sends
   `retry_after_s` or `Retry-After` any more (1.0.0: 5 s). New: `memory_scope` (`prover_cap`,
@@ -130,31 +175,39 @@ marked **BREAKING** need action from a caller, a client or an operator written a
   server never retries a create by itself; whether to retry is the caller's choice.
 - **BREAKING:** a request `timeout` (commands, `verify_chunk`, document, diagnostic, big-step, the
   fill job's `load_timeout`) must be above 0 and at most `ISABELLE_REQUEST_TIMEOUT_CAP` (3600 s);
-  anything else is 422.
+  anything else is 422. Send a smaller timeout, or raise the cap on the server.
+- **BREAKING:** a blank command is 422.
 - One operation runs on a session at a time, reads included. A request waits up to its own budget
   for the session, then gets 409 `session_busy` with `Retry-After` (nothing ran).
-- While a fill job runs, a call that changes the document (a step, `verify_chunk`,
+- **BREAKING:** while a fill job runs, a call that changes the document (a step, `verify_chunk`,
   `PUT …/document`, `enter_theory`, a checkpoint restore, a rollback, a diagnostic) answers 409
-  `fill_in_flight`. `find_theorems` and `find_consts` still run.
-- A session that another lease used starts clean for its next lease: its history, last report,
-  checkpoints and fill job are cleared, and its document is reset before the first operation.
-  With `reuse_dirty: false`, every call under a lease counts as use, reads included.
+  `fill_in_flight` (1.0.0 used the word only for a second fill job). `find_theorems` and
+  `find_consts` still run. Wait for the job, or cancel it, before you edit.
+- **BREAKING:** a session that another lease used starts clean for its next lease: its history,
+  last report, checkpoints and fill job are cleared, and its document is reset before the first
+  operation. A client that released a session and acquired it again to go on with its document
+  must keep its lease instead, or load the document again. With `reuse_dirty: false`, every call
+  under a lease counts as use, reads included.
 - Every call under a lease moves its activity time, which `ISABELLE_MAX_LEASE_AGE` counts from.
   `.env.example` no longer sets the lease age to 600 s: a new `.env` gets the default, 7200 s.
 - Big-step runs Isabelle's own `process_theories`: the theory is built as Isabelle's private
   `Draft` session on the field's image, with no ROOT written and no build database left behind.
-  Error texts name `Draft`. Each build takes about 1.7 s longer.
+  Error texts name `Draft`. A build is slower by Isabelle's own check of the field's image.
+- **BREAKING:** big-step's `mode` is `build_permissive` on a permissive server (1.0.0 always said
+  `build_strict`); `ml_mode` says the same. Read the mode from the answer.
 - **BREAKING:** big-step's `field` must be a session name and `theory_name` a plain identifier
   (422), and a theory name Isabelle declares global (`Main`, `Complex_Main`, `Pure`, …) is refused
   with 422 `theory_name_refused` in both modes: name the theory after your text.
-- Big-step's `timeout` covers the whole request: the waits for a build slot, for the same text's
-  build and for the memory checks count in it. A request whose budget runs out while it waits
-  answers 409 `bigstep_busy`; a build cut short by those waits answers 503 `bigstep_time_cut`,
-  which is not a verdict.
-- A big-step build killed by signal 9 is a memory error (503 `memory_pressure`) only when the
-  container's OOM-kill count rose during the build, else 503 `build_killed`. A build that reaches
-  its own prover's heap cap is a failed build (200, `retry: change_input`).
-- The big-step cache key includes `theory_name`, the dependencies and the mode.
+- **BREAKING:** big-step answers that are no verdict on the text are no longer 200 with
+  `success: false`. Handle these as "nothing verified":
+  - the request's `timeout` covers the whole request (the waits for a build slot, for the same
+    text's build and for the memory checks count in it): a budget that runs out while it waits
+    answers 409 `bigstep_busy`, and a build cut short by those waits 503 `bigstep_time_cut`; a
+    build that had its full time and timed out still answers 200, `retry: larger_timeout`;
+  - a build killed by signal 9 answers 503 `memory_pressure` when the container's OOM-kill count
+    rose during the build, else 503 `build_killed`.
+  A build that reaches its own prover's heap cap is a failed build (200, `retry: change_input`).
+- The big-step cache key also includes `theory_name` and the mode.
 - **BREAKING:** the client's `verify_bigstep_file` takes the theory name from the file name (1.0.0:
   from the header). Make the header's name match the file's.
 - **BREAKING:** `POST /api/v1/parse_theory_header` reads the header with Isabelle's own reader. An
@@ -170,9 +223,12 @@ marked **BREAKING** need action from a caller, a client or an operator written a
   blank command is 422, a step that does not start at a token boundary fails with a plain error,
   text without a command keyword no longer joins the previous command, a block's `end` no longer
   ends the theory, and a step after the theory's `end` fails at once.
-- An incremental `PUT …/document` reports the whole document, not only the edited tail. A load
-  restarts the prover only when it must (a fresh session's first load: about 4.3 s to 0.4 s). A
-  `report: false` load that timed out or inserted nothing answers `state: reset`.
+- **BREAKING:** an incremental `PUT …/document` reports the whole document, not only the edited
+  tail: its commands, `success` and `used_sorry` cover the whole file. A client that read the
+  report as the tail must read it as the whole document.
+- A load restarts the prover only when it must: a fresh session's first load starts no second
+  prover (4.32 s to 0.43 s, the median of three runs on a fresh HOL session). A `report: false`
+  load that timed out or inserted nothing answers `state: reset`.
 - `enter_theory` with imports: the same header again does nothing and succeeds; a theory that
   already holds other text answers 409 `theory_already_begun`; a rejected header is rolled back.
 - Sledgehammer's `success`, `found` and `outcome: proved` hold only for a proof whose own theorem
@@ -183,24 +239,25 @@ marked **BREAKING** need action from a caller, a client or an operator written a
   theorems it rests on. A proof resting on another oracle (`eval`, `normalization`) is accepted,
   and the oracle is named. The job's Sledgehammer is given `del:` for every fact resting on
   `sorry`.
-- A fill job ends with its lease. Cancelling it (`DELETE …/fill_sorries`, a release, a close)
-  returns once its last step has left the session.
+- A release forgets the session's fill job: the next holder no longer reads it.
 - Memory admission: a session create or a build starts only when a fresh reading admits it, with
   no size estimates and no retries inside the server, so a create may now get 503 where 1.0.0
   waited. Creates run one at a time.
-- Memory relief closes idle unleased sessions one at a time, the largest first (1.0.0: the least
-  recently used), with a fresh reading after each.
+- When the pool is full, a create closes idle unleased sessions the largest first, one at a time,
+  as memory relief does (1.0.0 closed the least recently used). Relief no longer sleeps a fixed
+  time after a close: it waits for the prover to exit.
 - The Sledgehammer slot count is fixed (1.0.0 lowered it under memory pressure). At the critical
   tier no new solver starts: an interactive call is refused at once with 503, and a fill step
   waits. An interactive call that finds every slot busy for its whole wait answers 409
   `sledgehammer_slots_busy`.
 - A session start on a project heap first runs Isabelle's own `build -n` check, one at a time:
   a stale heap (an edited ROOT, a theory in a subfolder, an ML file) answers 422 `heap_not_ready`,
-  a check with no answer 502 `heap_check_failed`. A start takes about 3.5 s longer.
+  a check with no answer 502 `heap_check_failed`. The check takes about 3.5 s (3.47 s, the median
+  of three runs on a current heap), an `acquire` that reuses such a session included.
 - A session whose initial theories fail to load fails its creation with 500
   `session_start_failed`, Isabelle's line and `retry: change_input`.
 - Sessions start and stop through Isabelle's own session start and stop, called in the gateway:
-  there is no `isabelle server` process per session any more.
+  no Isabelle server (with its socket and its `servers.db` entry) is set up per session any more.
 - `detail` texts no longer begin with the server's internal module path.
 - `/readyz` keeps its 503 with `status: not_ready` and `gateway_alive`, and adds the error fields
   and `Retry-After: 10`.
@@ -218,12 +275,17 @@ marked **BREAKING** need action from a caller, a client or an operator written a
   The LSP server keeps agents apart per MCP session over HTTP, passes every load and fill field
   on, and refuses file reads while a fill job holds the file.
 - **BREAKING:** the `mcp` extra needs `mcp>=1.14.1,<2` (was `>=1.2`). Upgrade `mcp`.
-- **BREAKING:** new runtime dependencies `pydantic-settings` and `psutil`. Rebuild the image before
-  you recreate the container: the container runs the checkout's code on the image's packages.
+- **BREAKING:** new runtime dependencies `pydantic-settings` and `psutil`. With Docker, rebuild the
+  image before you recreate the container: the container runs the checkout's code on the image's
+  packages. On a native install, install the packages again (`pip install -r pylock.toml`, then
+  `pip install --no-deps -e . -e ./client`; or `pip install -e ".[mcp]" -e ./client`).
 - `GET /` and the OpenAPI document report the release's version, 2.0.0 (1.0.0 reported 0.1.0).
 - The image installs exact package versions with their hashes from the lock, builds from a base
   image pinned by its digest, and refuses an Isabelle tarball whose SHA-256 differs from the one
-  Isabelle publishes (a version without a recorded SHA-256 does not build).
+  Isabelle publishes.
+- **BREAKING:** an image builds only for an Isabelle version whose two tarballs' SHA-256 are in
+  `deploy/isabelle_checksums.txt`, which lists Isabelle2026 alone. To build a release candidate,
+  add its two lines from Isabelle's distribution page first.
 - For contributors: ruff (100 columns) replaces black and isort; mypy runs against a baseline
   that may only shrink; the unit tests are organised by component; source files moved by
   function, without compatibility shims (`docs/MOVED_PATHS.md` maps them).
@@ -245,11 +307,12 @@ marked **BREAKING** need action from a caller, a client or an operator written a
   default.
 - `ISABELLE_SCALA_JAVA_OPTIONS` and `ISABELLE_REPL_SLEDGEHAMMER_TIMEOUT` from `.env.example`;
   neither had an effect.
-- `retry_after_s` and `reserved_mb` from `GET /api/v1/memory`, and `mem_probe_error` from its
-  session rows.
+- `retry_after_s` and `reserved_mb` from `GET /api/v1/memory`, and `mem_probe_error` from the
+  session rows of `GET /api/v1/memory`, `GET /api/v1/sessions` and `GET /api/v1/admin/sessions`.
 - The client's `extract_theory_name` and `THEORY_RE`: use `parse_theory_header()`.
-- The component tool `ips_build` (replaced by the three tools above) and the old Python REPL under
-  `server/repl/src/python/`.
+- The old Python REPL prototype under `server/repl/src/python/` (`isabelle_repl.py`,
+  `isabelle_client.py`, `operation.py`); the gateway's Python wrapper moved to
+  `server/app/gateway/`.
 - `evaluation/` and the `eval` extra: the benchmarks, the MCP comparison and the experiments moved
   to a repository of their own,
   [Isabelle-Pool-Server-Evaluation-Tools](https://github.com/FullBackward/Isabelle-Pool-Server-Evaluation-Tools).
@@ -282,7 +345,7 @@ marked **BREAKING** need action from a caller, a client or an operator written a
   global theory.
 - A project heap's staleness check sees an edited ROOT, theories in subfolders and ML files, and
   idle sessions on a rebuilt heap's old image are no longer handed out.
-- Session creates are no longer refused for estimated sizes (2 to 3 times the measured ones).
+- Session creates are no longer refused early for estimated sizes larger than the measured ones.
 - Text that prints "Out of memory" or `exception Size raised` is no longer taken for a memory
   error.
 
@@ -294,8 +357,7 @@ marked **BREAKING** need action from a caller, a client or an operator written a
   key) through `$VAR` in a path: `isabelle` processes get only `HOME`, `PATH`, `USER` and
   `LOGNAME`.
 - Sessions and builds no longer read the server account's Isabelle preferences file, where an
-  option such as `skip_proofs` or `quick_and_dirty` could forge a verdict; options set there no
-  longer apply.
+  option such as `skip_proofs` or `quick_and_dirty` could forge a verdict (see Changed).
 - Big-step validates `field` and `theory_name`: a crafted `field` could turn on `quick_and_dirty`
   and verify `False`, and a `theory_name` such as `../x` wrote outside the build folder.
 - Clients are kept apart: a new holder of a session no longer sees the previous holder's
@@ -304,10 +366,11 @@ marked **BREAKING** need action from a caller, a client or an operator written a
   LSP MCP agents over HTTP no longer share sessions by file path.
 - `/admin` no longer embeds the admin token in its page; the console asks for it and keeps it in
   the browser tab.
-- No browser origin may call the API by default (1.0.0 allowed every origin, with credentials);
-  allow origins with `ISABELLE_CORS_ORIGINS`.
+- No browser origin may call the API by default, so a web page the user opens can no longer call
+  it (see Changed).
 - The local bind address, the local-only port mapping and the read-only checkout (see Changed)
-  keep the API to this host and keep a client from writing the host's checkout.
+  keep the API of a new install to this host and keep a client from writing the host's checkout;
+  a `.env` from 1.0.0 keeps `ISABELLE_SERVER_HOST=0.0.0.0` (see "Upgrading from 1.0.0").
 - The image's inputs are pinned and checked: the base image by digest, the Isabelle tarball by
   its published SHA-256, the Python packages by their hashes.
 
