@@ -1,0 +1,31 @@
+# The fast checks before a commit (CLAUDE.md, "Building & Testing"); CI runs the import rules
+# and the whole unit suite (.github/workflows/ci.yml).
+#   pre-commit install            # once per clone: the checks run on every `git commit`
+#   pre-commit run --all-files    # the whole tree
+# The local hooks run in the environment pre-commit is started from: the dev install
+# (pip install -e ".[mcp,dev]" -e ./client; on the host, the conda env IsabelleGym).
+# No hook rewrites a file: trailing-whitespace and end-of-file-fixer are left out until the
+# formatter comes, since they would change files today. The formatter and the type check come
+# here as hooks of their own when they exist.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+  - repo: local
+    hooks:
+      - id: lint-imports
+        name: import rules (Import Linter, [tool.importlinter] in pyproject.toml)
+        entry: lint-imports
+        language: system
+        pass_filenames: false
+        files: ^((server|client|mcp_servers)/.*\.py|pyproject\.toml)$
+      - id: repo-gates
+        name: repository gates (tests/repo)
+        entry: python -m pytest -q -p no:cacheprovider tests/repo
+        language: system
+        pass_filenames: false
+        always_run: true

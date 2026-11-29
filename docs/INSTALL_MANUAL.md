@@ -190,7 +190,8 @@ sudo apt-get install -y $(sed -e 's/#.*//' deploy/apt_packages.txt) python3 pyth
 `deploy/apt_packages.txt` is the same list the Docker image installs (the host additionally
 needs Python itself).
 
-- Python **3.10+** (22.04 ships 3.10, 24.04 ships 3.12).
+- Python **3.11+** (24.04 ships 3.12; 22.04 ships 3.10, which is too old: install 3.11 or newer, e.g. from the
+  deadsnakes PPA or conda, and run the setup with it on `PATH` as `python3`).
 - No JDK: Isabelle bundles its own and compiles the Scala backend itself. It fails with
   `Unknown JAVA_HOME` if a foreign `JAVA_HOME` is exported globally — keep it out of the
   server's environment.

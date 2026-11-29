@@ -47,7 +47,7 @@ Design rationale for the architecture lives in `docs/DESIGN_CHOICES.md`; the liv
 ## Technology stack
 
 - **Theorem prover**: Isabelle 2026 — the `ISABELLE_VERSION` build arg in `deploy/Dockerfile` (default `Isabelle2026`; the 2026 release candidates also build; `Isabelle2025-2` and earlier do not, the PIDE header API changed in 2026-RC1). Heaps are version-locked: never share a user-data volume across versions.
-- **Python**: 3.12 in Docker; 3.10+ acceptable for local dev. On the maintainer's host Python lives in the conda env `Isabelle Pool Server` (`conda run -n Isabelle Pool Server ...`); in the container it is `/usr/local/bin/python`.
+- **Python**: 3.12 in Docker; 3.11+ for local dev (`requires-python >=3.11`). On the maintainer's host Python lives in the conda env `Isabelle Pool Server` (`conda run -n Isabelle Pool Server ...`); in the container it is `/usr/local/bin/python`.
 - **Scala**: Scala 3, compiled by Isabelle itself (`isabelle scala_build` from `server/repl/etc/build.props`; no Gradle/JDK in the install — `build.gradle` is IDE-only). scalafmt 3.8.3.
 - **Interop**: Py4J (`server/app/gateway/repl_backend_gateway.py` ↔ one shared gateway JVM).
 - **Web framework**: FastAPI + Uvicorn. **HTTP client**: `httpx`.
@@ -100,7 +100,7 @@ Changing `.env` needs `docker compose up -d --force-recreate isabelle-pool-serve
 
 ### Local (non-Docker)
 
-Prerequisites: Python 3.10+, Isabelle installed and on `PATH` as `isabelle` (no JDK — Isabelle bundles its own). One command: `./deploy/native_setup.sh` (`--system` also installs Isabelle; see docs/INSTALL_MANUAL.md).
+Prerequisites: Python 3.11+, Isabelle installed and on `PATH` as `isabelle` (no JDK — Isabelle bundles its own). One command: `./deploy/native_setup.sh` (`--system` also installs Isabelle; see docs/INSTALL_MANUAL.md).
 
 ```bash
 python -m venv .venv && source .venv/bin/activate   # or the Isabelle Pool Server conda env
@@ -265,6 +265,13 @@ black server client mcp_servers
 isort server client mcp_servers
 mypy server client mcp_servers
 pylint server client mcp_servers
+```
+
+CI (`.github/workflows/ci.yml`, every push and pull request, Python 3.11 and 3.12 on `ubuntu-latest`) runs the dev install, `python -m pytest -q -p no:cacheprovider --ignore=tests/live` and `lint-imports`; no Isabelle, no Docker, no secrets. `.pre-commit-config.yaml` holds the fast checks (`lint-imports`, `tests/repo/`, the YAML, TOML, merge-conflict and large-file checks of `pre-commit-hooks`; none rewrites a file), run in the dev install:
+
+```bash
+pre-commit install            # once per clone
+pre-commit run --all-files    # the whole tree
 ```
 
 ## Evaluation / benchmarking workflow

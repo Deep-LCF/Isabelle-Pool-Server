@@ -1,5 +1,7 @@
 # Isabelle Pool Server
 
+[![CI](https://github.com/Deep-LCF/Isabelle-Pool-Server/actions/workflows/ci.yml/badge.svg)](https://github.com/Deep-LCF/Isabelle-Pool-Server/actions/workflows/ci.yml)
+
 **Isabelle Pool Server** turns the Isabelle theorem prover into a managed, concurrent
 service: a pool of warm proof sessions behind a REST API, with lease-based ownership,
 memory-aware admission control and Prometheus observability. It is the Isabelle
@@ -221,7 +223,11 @@ memory protocol and a smoke test without an agent are in
   experiment write-ups under [docs/experiments/](docs/experiments/).
 - Developer reference: [CLAUDE.md](CLAUDE.md) / [AGENTS.md](AGENTS.md) (architecture,
   conventions, environment variables), [docs/FEATURE_INVENTORY.md](docs/FEATURE_INVENTORY.md).
-- Tests: `pytest` from the repo root (about 870 cases, no Isabelle needed).
+- Tests: `pytest` from the repo root (about 2800 cases, no Isabelle needed). CI
+  ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the unit suite and the import rules
+  (`lint-imports`) on every push and pull request, on Python 3.11 and 3.12; the live layer
+  stays local. `pre-commit install` once per clone runs the fast checks
+  ([.pre-commit-config.yaml](.pre-commit-config.yaml)) before each commit, in the dev install.
 
 ## How this work relates to other Isabelle agent tooling
 
