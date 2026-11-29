@@ -95,3 +95,26 @@ class AvailableHeapsResponse(BaseModel):
 
 class HeapGroupsResponse(BaseModel):
     groups: List[HeapGroupInfo]
+
+
+class HeapImageDeletedResponse(BaseModel):
+    """A base heap image deleted from the user heaps directory."""
+
+    deleted: str = Field(description="The session whose image was deleted.")
+    platform: str = Field(description="The platform directory of the user heaps it was in.")
+    freed_mb: float
+
+
+class HeapDeletedResponse(BaseModel):
+    """A heap record deleted (its manifest and scratch ROOT)."""
+
+    deleted: bool
+    task_group: str
+    project: str
+
+
+class HeapGroupDeletedResponse(BaseModel):
+    """A task group's heap records deleted."""
+
+    deleted: int = Field(description="How many heap records were deleted.")
+    task_group: str

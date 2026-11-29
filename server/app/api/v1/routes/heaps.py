@@ -23,6 +23,7 @@ from server.app.errors import MEMORY_CHECK, Refused, Retry, State
 from server.app.heaps.heap_errors import HeapBuildInProgress
 from server.app.sessions.session_manager import SessionManager
 
+from ..answers import JSON_DUMPS
 from ..deps import (
     HeapPoolDep,
     get_heap_pool,
@@ -30,12 +31,16 @@ from ..deps import (
     require_admin_token,
     safe_segment,
 )
+from ..schemas.answer_fields import ADMIN_TOKEN, failures
 from ..schemas.heap_models import (
     AvailableHeapsResponse,
     HeapBuildRequest,
+    HeapDeletedResponse,
     HeapEntryResponse,
+    HeapGroupDeletedResponse,
     HeapGroupInfo,
     HeapGroupsResponse,
+    HeapImageDeletedResponse,
     HeapListResponse,
     HeapManifestResponse,
     HeapTheoryFile,
@@ -137,7 +142,14 @@ async def get_heap_manifest(task_group: str, project: str, heap_pool: HeapPoolDe
         )
 
 
-@router.delete("/api/v1/heaps/images/{session}")
+@router.delete(
+    "/api/v1/heaps/images/{session}",
+    response_model=HeapImageDeletedResponse,
+    response_class=JSON_DUMPS,
+    responses=failures(
+        {403: ADMIN_TOKEN, 404: "heap_not_found: no user heap image of that session."}
+    ),
+)
 async def delete_heap_image(
     session: str,
     platform: Optional[str] = Query(None),
@@ -159,7 +171,14 @@ async def delete_heap_image(
         return result
 
 
-@router.delete("/api/v1/heaps/{task_group}/{project:path}")
+@router.delete(
+    "/api/v1/heaps/{task_group}/{project:path}",
+    response_model=HeapDeletedResponse,
+    response_class=JSON_DUMPS,
+    responses=failures(
+        {403: ADMIN_TOKEN, 404: "heap_not_found: no heap of that group and project."}
+    ),
+)
 async def delete_heap(
     task_group: str,
     project: str,
@@ -189,7 +208,12 @@ async def list_heap_groups(heap_pool: HeapPoolDep):
         return HeapGroupsResponse(groups=[HeapGroupInfo(**g) for g in heap_pool.groups()])
 
 
-@router.delete("/api/v1/heap_groups/{group}")
+@router.delete(
+    "/api/v1/heap_groups/{group}",
+    response_model=HeapGroupDeletedResponse,
+    response_class=JSON_DUMPS,
+    responses=failures({403: ADMIN_TOKEN}),
+)
 async def delete_heap_group(
     group: str,
     x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),

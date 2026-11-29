@@ -38,7 +38,10 @@ dev = [
     # The formatter and the linter (the import order and the line length included; [tool.ruff]
     # below), pinned: the same version as the ruff hooks of .pre-commit-config.yaml.
     "ruff==0.17.5",
-    "mypy",
+    # The type checker ([tool.mypy] below), pinned: a new release can find other errors by itself.
+    "mypy==2.4.1",
+    # The type check's baseline ([tool.mypy-baseline] below), pinned.
+    "mypy-baseline==0.7.4",
     # The layering gate (tests/repo/test_import_layers.py; [tool.importlinter] below), pinned.
     # 2.16 is the last release from the original repository (2.17 moved it; PyPI flags the
     # change of provenance) and grimp 3.19 the version it was tested with.
@@ -73,10 +76,26 @@ disable = [
 max-line-length = 100
 
 [tool.mypy]
+# `mypy` from the repository root checks these three packages. `server` and `server/app` are
+# namespace packages (no __init__.py), so a module's name is its path from the root.
+files = ["server", "client", "mcp_servers"]
+explicit_package_bases = true
+# The oldest Python the project supports: the 3.11 and 3.12 CI jobs give the same result.
+python_version = "3.11"
 disable_error_code = [
     "import-untyped",
 ]
 strict = true
+
+# The errors mypy finds today, a baseline that may only shrink (mypy-baseline.txt; CLAUDE.md,
+# "Building & Testing"). `mypy | mypy-baseline filter` fails on an error the baseline does not
+# list and on a listed error mypy no longer finds; `mypy | mypy-baseline sync` writes the
+# baseline again. An error is its file, message and error code, without its line number.
+[tool.mypy-baseline]
+baseline_path = "mypy-baseline.txt"
+sort_baseline = true
+# mypy's notes explain an error next to it; only the errors are counted.
+ignore_categories = ["note"]
 
 # The formatter and the linter: `ruff format` and `ruff check` (CLAUDE.md, "Building & Testing").
 # Ruff skips what .gitignore ignores (its default, kept).

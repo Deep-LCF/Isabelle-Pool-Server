@@ -115,7 +115,7 @@ FastAPI application providing HTTP endpoints for session management (create, acq
 **Key files:**
 - server/app/main.py - FastAPI app setup, middleware (request logging, error handlers), lifespan (startup/shutdown with session manager)
 - server/app/api/v1/routes/*.py - HTTP endpoints, one module per concern (health, sessions, execution, inspection, positional, automation, checkpoints, heaps, memory, fill — `POST/GET/DELETE /api/v1/sessions/{id}/fill_sorries`, the server-side sledgehammer job on every `sorry` of a submitted proof); server/app/api/v1/router.py aggregates them; api/v1/deps.py holds the `LeasedSession` dependency (lease check + session resolution + log context), the admin-token / path-segment guards and the app's session manager and heap pool (`get_session_manager`, `get_heap_pool`); api/v1/serializers.py holds response-shaping helpers. No line cap; files are organised by function (see Code organisation below).
-- server/app/api/v1/schemas/*_models.py - Pydantic models for requests/responses, one module per route module (session, execution, inspection, positional, checkpoint, automation, fill, heap; `field_validators.py` the request fields' shared validators, `answer_fields.py` the shared field descriptions)
+- server/app/api/v1/schemas/*_models.py - Pydantic models for requests/responses, one module per route module (health, session, execution, inspection, positional, checkpoint, automation, fill, heap, symbol; `field_validators.py` the request fields' shared validators, `answer_fields.py` the shared field descriptions and `FailureAnswer`, the failure body a route's `responses=` names). Every route of the API router but `GET /api/v1/memory` declares a `response_model`; one whose answers `json.dumps` writes names `answers.JSON_DUMPS` as its `response_class`, so the model does not change a byte of them
 - server/app/sessions/session_manager.py - Session pool lifecycle and lease management (the sessions in an OrderedDict); which idle sessions a create or the relief closes is the relief's choice (`memory/memory_plan.py`, largest RSS first, one at a time; docs/MEMORY.md)
 - server/app/smallstep/session.py - Per-session state, small-step command execution, checkpoints, rollback; a whole-document load resets the backend first only when it is not pristine (`_load_resets`: a call that may change the document reached it since its prover started, the session's creation or the last reset; `backend_used`, set in `gateway/backend_waits.call_backend` by every call but a read, `reads=True`: the snapshot reads, the overlay queries, the header read), when a new lease's clean start is owed, or with the Scala session cache on
 - server/app/bigstep/build_verify.py - Big-step verification via Isabelle's `process_theories` (the component's `ips_process_theories`)
@@ -192,18 +192,25 @@ black and isort.
 ruff format                       # Format (line-length=100); `ruff format --check` only reports
 ruff check                        # Lint (the import order, the line length, ...); --fix sorts imports
 pylint server client mcp_servers  # Lint (ignores venv, import-error, line-too-long)
-mypy server client mcp_servers    # Type check (strict=true, disable import-untyped)
+mypy                              # Type check ([tool.mypy]: server, client, mcp_servers; strict)
+mypy | mypy-baseline filter       # The type check against its baseline (what CI runs)
+mypy | mypy-baseline sync         # After a fix: drop the fixed errors from the baseline
 ```
+The type check is a ratchet: `mypy-baseline.txt` lists the errors mypy finds today, each as its
+file, message and error code (no line number), and may only shrink. `mypy-baseline filter` fails on
+an error the baseline does not list, and on a listed error mypy no longer finds, until `sync` drops
+it. A new error is fixed, not added to the baseline.
 `git blame` on GitHub skips the reformatting commits listed in `.git-blame-ignore-revs`; locally,
 once per clone: `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
 **CI and pre-commit:** `.github/workflows/ci.yml` runs on every push and pull request, on
 `ubuntu-latest` with Python 3.11 and 3.12: the dev install (`pip install -e ".[mcp,dev]" -e ./client`),
 the unit suite (`python -m pytest -q -p no:cacheprovider --ignore=tests/live`), `lint-imports`,
-`ruff format --check` and `ruff check`. No Isabelle, no Docker, no secrets: the unit suite fakes the
-backend, and the `/proc` tests run natively on the Linux runner; the live layer stays local.
-`.pre-commit-config.yaml` holds the fast checks: `lint-imports`, the repository gates (`tests/repo/`,
-a few seconds), ruff's `ruff-check` and `ruff-format` (the dev pin's version) and the YAML, TOML,
+`ruff format --check`, `ruff check` and the type check (`mypy | mypy-baseline filter`). No Isabelle,
+no Docker, no secrets: the unit suite fakes the backend, and the `/proc` tests run natively on the
+Linux runner; the live layer stays local. `.pre-commit-config.yaml` holds the fast checks:
+`lint-imports`, the type check (as CI runs it, a few seconds), the repository gates (`tests/repo/`, a
+few seconds), ruff's `ruff-check` and `ruff-format` (the dev pin's version) and the YAML, TOML,
 merge-conflict, large-file, trailing-whitespace and end-of-file checks of `pre-commit-hooks`.
 `ruff-format`, `trailing-whitespace` and `end-of-file-fixer` rewrite a file they find wrong: commit
 again after they did. Its local hooks run in the environment pre-commit is started from (the dev
@@ -212,7 +219,6 @@ install; on the host, `IsabelleGym`):
 pre-commit install            # once per clone: the checks run on every git commit
 pre-commit run --all-files    # the whole tree
 ```
-The type check joins both as a step and a hook of its own when it exists.
 
 **Tests** (`tests/`, about 2800 unit tests, no Isabelle needed — they stub the backend/HTTP layer).
 They are organised by component (round 8, 2026-11-28): `tests/<component>/` holds the tests of

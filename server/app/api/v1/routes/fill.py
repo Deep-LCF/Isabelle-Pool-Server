@@ -34,7 +34,20 @@ from server.app.strict import strict_steps
 
 from ..answers import failure_response
 from ..deps import LeasedSession, SessionManagerDep
-from ..schemas.fill_models import FillSorriesRequest
+from ..schemas.answer_fields import (
+    LEASE_INVALID,
+    MEMORY_PRESSURE,
+    SESSION_BUSY,
+    SESSION_NOT_FOUND,
+    failures,
+)
+from ..schemas.fill_models import (
+    FillCancelResponse,
+    FillNoSorryResponse,
+    FillSorriesRequest,
+    FillStartResponse,
+    FillStatusResponse,
+)
 
 router = APIRouter(tags=["fill"])
 logger = get_logger(__name__)
@@ -59,7 +72,29 @@ def _in_flight() -> JSONResponse:
     )
 
 
-@router.post("/api/v1/sessions/{session_id}/fill_sorries", status_code=202)
+# The three job routes keep FastAPI's default response class: pydantic writes their answers
+# (answers.JSON_DUMPS would spell some of their floats otherwise).
+@router.post(
+    "/api/v1/sessions/{session_id}/fill_sorries",
+    status_code=202,
+    response_model=FillStartResponse,
+    response_model_exclude_unset=True,
+    responses={
+        200: {
+            "model": FillNoSorryResponse,
+            "description": "The text holds no sorry: no job was started.",
+        },
+        **failures(
+            {
+                403: LEASE_INVALID,
+                404: SESSION_NOT_FOUND,
+                409: "fill_in_flight: a job runs on the session, or its POST loads the text; "
+                "nothing was started. Also " + SESSION_BUSY,
+                503: MEMORY_PRESSURE + " The load was reset; no job was started.",
+            }
+        ),
+    },
+)
 async def fill_sorries(
     request: FillSorriesRequest,
     session: LeasedSession,
@@ -212,7 +247,18 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
     return body
 
 
-@router.get("/api/v1/sessions/{session_id}/fill_sorries")
+@router.get(
+    "/api/v1/sessions/{session_id}/fill_sorries",
+    response_model=FillStatusResponse,
+    response_model_exclude_unset=True,
+    responses=failures(
+        {
+            403: LEASE_INVALID,
+            404: SESSION_NOT_FOUND + " A session_gone carries its fill job's last state "
+            "(fill_job) for the lease that held it. Also no_fill_job: none under this lease.",
+        }
+    ),
+)
 async def fill_status(session: LeasedSession, session_manager: SessionManagerDep) -> Any:
     """Current job state. Polling counts as activity so the idle sweep does not
     reap a session whose only traffic is the poll."""
@@ -230,7 +276,18 @@ async def fill_status(session: LeasedSession, session_manager: SessionManagerDep
     return body
 
 
-@router.delete("/api/v1/sessions/{session_id}/fill_sorries")
+@router.delete(
+    "/api/v1/sessions/{session_id}/fill_sorries",
+    response_model=FillCancelResponse,
+    response_model_exclude_unset=True,
+    responses=failures(
+        {
+            403: LEASE_INVALID,
+            404: SESSION_NOT_FOUND + " A session discarded meanwhile answers session_gone with "
+            "the job's record (fill_job).",
+        }
+    ),
+)
 async def fill_cancel(session: LeasedSession, session_manager: SessionManagerDep) -> Dict[str, Any]:
     """Cancel the session\'s job; answers once its last step has left the session, or says
     that it has not, when that step outlasted the wait. A session discarded meanwhile (its

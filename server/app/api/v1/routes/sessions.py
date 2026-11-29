@@ -15,6 +15,7 @@ from server.app.fill import fill_rows
 from server.app.fill.fill_ends import StoppedBy
 from server.app.gateway.backend_waits import discard_state_unknown
 
+from ..answers import JSON_DUMPS
 from ..deps import (
     HeapPoolDep,
     LeasedSession,
@@ -23,16 +24,33 @@ from ..deps import (
     require_admin_token,
     require_lease_id,
 )
+from ..schemas.answer_fields import (
+    ADMIN_TOKEN,
+    LEASE_INVALID,
+    SESSION_BUSY,
+    SESSION_NOT_FOUND,
+    failures,
+)
 from ..schemas.session_models import (
+    AdminSessionListResponse,
+    CommandHistoryResponse,
     SessionAcquireRequest,
     SessionAcquireResponse,
+    SessionCloseResponse,
     SessionCreateRequest,
+    SessionInfoResponse,
+    SessionListResponse,
+    SessionReleaseResponse,
     SessionResponse,
+    SessionStatsResponse,
 )
 from ..serializers import session_status
 
 router = APIRouter(tags=["sessions"])
 logger = get_logger(__name__)
+
+#: the failure answers of a route that resolves a session under its lease
+LEASED = failures({403: LEASE_INVALID, 404: SESSION_NOT_FOUND})
 
 
 def _normalise_field(field: Optional[str]) -> Optional[str]:
@@ -124,7 +142,7 @@ async def create_session(
         )
 
 
-@router.get("/api/v1/sessions")
+@router.get("/api/v1/sessions", response_model=SessionListResponse, response_class=JSON_DUMPS)
 async def list_sessions(session_manager: SessionManagerDep):
     """Public pool listing. Never carries lease ids: a lease token is an
     ownership proof for mutation endpoints, so publishing it would let any
@@ -135,7 +153,12 @@ async def list_sessions(session_manager: SessionManagerDep):
     return {"sessions": sessions} if sessions else {"sessions": []}
 
 
-@router.get("/api/v1/admin/sessions")
+@router.get(
+    "/api/v1/admin/sessions",
+    response_model=AdminSessionListResponse,
+    response_class=JSON_DUMPS,
+    responses=failures({403: ADMIN_TOKEN}),
+)
 async def list_sessions_admin(
     x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
     session_manager=Depends(get_session_manager),
@@ -247,7 +270,19 @@ def _busy_after_cancel(exc: SessionBusyError, told: Dict[str, Any], what: str) -
     )
 
 
-@router.post("/api/v1/sessions/{session_id}/release")
+@router.post(
+    "/api/v1/sessions/{session_id}/release",
+    response_model=SessionReleaseResponse,
+    response_model_exclude_unset=True,
+    response_class=JSON_DUMPS,
+    responses=failures(
+        {
+            403: LEASE_INVALID,
+            404: SESSION_NOT_FOUND,
+            409: SESSION_BUSY + " A fill job it cancelled first is in fill_job.",
+        }
+    ),
+)
 async def release_session(
     session_id: str,
     session_manager: SessionManagerDep,
@@ -280,7 +315,12 @@ async def release_session(
         return {"success": True, "session_id": session_id, **told}
 
 
-@router.get("/api/v1/sessions/{session_id}")
+@router.get(
+    "/api/v1/sessions/{session_id}",
+    response_model=SessionInfoResponse,
+    response_class=JSON_DUMPS,
+    responses=LEASED,
+)
 async def get_session_info(session: LeasedSession):
     logger.debug("fetching session info")
     return {
@@ -305,7 +345,21 @@ async def get_session_info(session: LeasedSession):
     }
 
 
-@router.delete("/api/v1/sessions/{session_id}")
+@router.delete(
+    "/api/v1/sessions/{session_id}",
+    response_model=SessionCloseResponse,
+    response_model_exclude_unset=True,
+    response_class=JSON_DUMPS,
+    responses=failures(
+        {
+            400: "lease_or_admin_token_required: no X-Lease-Id and no matching X-Admin-Token; "
+            "nothing was closed.",
+            403: LEASE_INVALID,
+            404: SESSION_NOT_FOUND,
+            409: SESSION_BUSY + " A fill job it cancelled first is in fill_job.",
+        }
+    ),
+)
 async def close_session(
     session_id: str,
     x_lease_id: Optional[str] = Header(None, alias="X-Lease-Id"),
@@ -358,7 +412,12 @@ async def close_session(
         return {"success": True, **closed_answer(told)}  # a cancelled fill job's last state
 
 
-@router.get("/api/v1/sessions/{session_id}/history")
+@router.get(
+    "/api/v1/sessions/{session_id}/history",
+    response_model=CommandHistoryResponse,
+    response_class=JSON_DUMPS,
+    responses=LEASED,
+)
 async def get_command_history(session_id: str, session: LeasedSession, limit: int = 50):
     history = session.command_history[-limit:]
     logger.debug("returning command history entries=%s", len(history))
@@ -369,7 +428,12 @@ async def get_command_history(session_id: str, session: LeasedSession, limit: in
     }
 
 
-@router.get("/api/v1/sessions/{session_id}/stats")
+@router.get(
+    "/api/v1/sessions/{session_id}/stats",
+    response_model=SessionStatsResponse,
+    response_class=JSON_DUMPS,
+    responses=LEASED,
+)
 async def get_session_stats(session_id: str, session: LeasedSession):
     successful = sum(1 for cmd in session.command_history if cmd.get("success"))
     failed = len(session.command_history) - successful

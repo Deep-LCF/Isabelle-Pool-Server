@@ -10,9 +10,16 @@ from server.app.smallstep.internal_models import CheckpointUnknown, SessionExecu
 from server.app.smallstep.session_ops import op_wait_s, run_op
 from server.app.smallstep.success_checker import get_error_message
 
-from ..answers import failure_response
+from ..answers import JSON_DUMPS, failure_response
 from ..deps import EditingSession, LeasedSession, SessionManagerDep
-from ..schemas.checkpoint_models import StateCheckpoint
+from ..schemas.answer_fields import (
+    FILL_IN_FLIGHT,
+    LEASE_INVALID,
+    MEMORY_PRESSURE,
+    SESSION_NOT_FOUND,
+    failures,
+)
+from ..schemas.checkpoint_models import CheckpointRestoreResponse, RollbackResponse, StateCheckpoint
 
 router = APIRouter(tags=["checkpoints"])
 logger = get_logger(__name__)
@@ -41,7 +48,20 @@ async def save_checkpoint(session: LeasedSession, session_manager: SessionManage
     )
 
 
-@router.post("/api/v1/sessions/{session_id}/checkpoints/{checkpoint_id}/restore")
+@router.post(
+    "/api/v1/sessions/{session_id}/checkpoints/{checkpoint_id}/restore",
+    response_model=CheckpointRestoreResponse,
+    response_class=JSON_DUMPS,
+    responses=failures(
+        {
+            403: LEASE_INVALID,
+            404: SESSION_NOT_FOUND + " Also checkpoint_unknown: no checkpoint of that id.",
+            409: FILL_IN_FLIGHT,
+            502: "backend_error: the restore failed; what it changed is unknown (check_state).",
+            503: MEMORY_PRESSURE,
+        }
+    ),
+)
 async def restore_checkpoint(
     checkpoint_id: int, session: EditingSession, session_manager: SessionManagerDep
 ):
@@ -84,7 +104,20 @@ async def restore_checkpoint(
     )
 
 
-@router.post("/api/v1/sessions/{session_id}/rollback")
+@router.post(
+    "/api/v1/sessions/{session_id}/rollback",
+    response_model=RollbackResponse,
+    response_class=JSON_DUMPS,
+    responses=failures(
+        {
+            403: LEASE_INVALID,
+            404: SESSION_NOT_FOUND,
+            409: FILL_IN_FLIGHT + " Also nothing_to_roll_back: the backend rolled nothing back "
+            "(a document load is never rolled back).",
+            503: MEMORY_PRESSURE,
+        }
+    ),
+)
 async def rollback(session: EditingSession, session_manager: SessionManagerDep):
     logger.info("rolling back latest command")
     result = await run_op(

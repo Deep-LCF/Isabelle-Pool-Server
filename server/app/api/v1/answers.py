@@ -10,6 +10,12 @@ from fastapi.responses import JSONResponse
 
 from server.app.errors import Retry, State, failure_body
 
+#: The response class of a route whose answers ``json.dumps`` writes, as every route's without a
+#: response model: named, so a route with a model keeps it. FastAPI writes a model's answer with
+#: pydantic when no class is named, which spells some numbers otherwise (``1e-05`` as
+#: ``0.00001``).
+JSON_DUMPS = JSONResponse
+
 
 def failure_response(
     status: int,

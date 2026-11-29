@@ -10,14 +10,16 @@ from server.app.core.logging import get_logger
 from server.app.errors import Retry, State
 from server.app.strict.input_guards import ml_mode
 
-from ..answers import failure_response
+from ..answers import JSON_DUMPS, failure_response
 from ..deps import SessionManagerDep
+from ..schemas.answer_fields import failures
+from ..schemas.health_models import HealthSummaryResponse, LivenessResponse, ReadinessResponse
 
 router = APIRouter(tags=["health"])
 logger = get_logger(__name__)
 
 
-@router.get("/")
+@router.get("/", response_model=HealthSummaryResponse, response_class=JSON_DUMPS)
 async def root(session_manager: SessionManagerDep):
     # get_lru_info runs the (cached, up to 5 s) gateway liveness probe — a Py4J
     # round-trip — so it goes to a worker thread, never the event loop.
@@ -52,7 +54,7 @@ async def root(session_manager: SessionManagerDep):
     }
 
 
-@router.get("/healthz")
+@router.get("/healthz", response_model=LivenessResponse, response_class=JSON_DUMPS)
 async def healthz():
     """Liveness probe: 200 as long as the process serves requests.
 
@@ -62,7 +64,12 @@ async def healthz():
     return {"status": "alive"}
 
 
-@router.get("/readyz")
+@router.get(
+    "/readyz",
+    response_model=ReadinessResponse,
+    response_class=JSON_DUMPS,
+    responses=failures({503: "not_ready: the gateway is starting (1-2 min) or restarting."}),
+)
 async def readyz(request: Request):
     """Readiness probe: 200 only when the session manager is up and the REPL
     gateway is alive; 503 otherwise (so traffic isn't routed to a degraded

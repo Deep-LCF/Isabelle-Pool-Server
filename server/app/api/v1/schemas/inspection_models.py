@@ -1,5 +1,5 @@
 """Request and response models of the inspection endpoints (``routes/inspection.py``: the proof
-state, the facts, a diagnostic command)."""
+state, the subgoals, the facts, the source, a diagnostic command)."""
 
 from typing import List, Optional
 
@@ -22,6 +22,17 @@ class ProofStateResponse(BaseModel):
     proof_finished: bool
     pending_qed: bool = False
     current_theory: str
+
+
+class SubgoalsResponse(BaseModel):
+    subgoals: List[str]
+    count: int
+    proof_finished: bool
+
+
+class SourceResponse(BaseModel):
+    source: str = Field(description="The session's theory text as the prover holds it.")
+    theory: Optional[str] = Field(description="The current theory's name.")
 
 
 class FactsResponse(BaseModel):

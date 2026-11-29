@@ -1,10 +1,11 @@
 """Request and response models of the session endpoints (``routes/sessions.py``: create, acquire,
-list, release, close)."""
+list, release, info, close, history, stats)."""
 
-from typing import List
+from typing import Any, Dict, List, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from .answer_fields import ALWAYS_TRUE
 from .field_validators import opt_imports, opt_project, opt_safe_name
 
 
@@ -96,3 +97,126 @@ class SessionAcquireResponse(BaseModel):
         "pool."
     )
     task_group: str | None = None
+
+
+FILL_JOB = (
+    "Only when a fill_sorries job was running: it was cancelled first, and this is its last state "
+    "(the body GET …/fill_sorries answers; a close's says the closed session's document holds "
+    "no patched_text)."
+)
+FILL_NOTE = (
+    "Only when a fill job was cancelled or the session was discarded (its state was unknown): "
+    "what happened."
+)
+
+
+class SessionListing(BaseModel):
+    """One pool session as the listing shows it: never its lease id or its prover's pid."""
+
+    session_id: str
+    created_at: float
+    last_activity: float
+    status: str
+    theories: List[str]
+    loaded_theories: List[str]
+    wrapper_theory: str | None = None
+    dependency_key: str | None = None
+    field: str | None = None
+    commands_executed: int
+    verified_theories: List[str]
+    in_use: bool
+    active_requests: int
+    leased: bool
+    label: str | None = None
+    task_group: str | None = None
+    background_since: float | None = Field(
+        default=None, description="Since when a kept document run goes on (epoch s)."
+    )
+    idle_s: float
+    idle_expires_at: float | None = Field(
+        default=None, description="When the idle reaper closes it (epoch s); null when leased."
+    )
+    lease_expires_at: float | None = Field(
+        default=None, description="When its unused lease expires (epoch s); null when unleased."
+    )
+    expires_in_s: float = Field(description="Seconds until the time that applies of the two.")
+    rss_mb: float | None = Field(
+        default=None, description="Its prover's resident memory with its children (MB)."
+    )
+    heap_mb: float | None = Field(
+        default=None, description="Its prover's ML heap (Poly/ML size_heap, MB)."
+    )
+    mem_sampled_at: float | None = None
+    sledgehammer_mb: float
+    sledgehammer_peak_mb: float
+    sledgehammer_shared_with: int
+
+
+class AdminSessionListing(SessionListing):
+    """One pool session as the admin listing shows it: with its lease id."""
+
+    lease_id: str | None = None
+
+
+class SessionListResponse(BaseModel):
+    sessions: List[SessionListing]
+
+
+class AdminSessionListResponse(BaseModel):
+    sessions: List[AdminSessionListing]
+
+
+class SessionReleaseResponse(BaseModel):
+    success: Literal[True] = Field(description=ALWAYS_TRUE)
+    session_id: str
+    fill_job: Dict[str, Any] | None = Field(default=None, description=FILL_JOB)
+    note: str | None = Field(default=None, description=FILL_NOTE)
+
+
+class SessionCloseResponse(BaseModel):
+    success: Literal[True] = Field(description=ALWAYS_TRUE)
+    fill_job: Dict[str, Any] | None = Field(default=None, description=FILL_JOB)
+    note: str | None = Field(default=None, description=FILL_NOTE)
+
+
+class SessionInfoResponse(BaseModel):
+    session_id: str
+    created_at: float
+    last_activity: float
+    status: str
+    theories: List[str]
+    loaded_theories: List[str]
+    wrapper_theory: str | None = None
+    dependency_key: str | None = None
+    commands_executed: int
+    checkpoints: int
+    verified_theories: List[str]
+    in_use: bool
+    active_requests: int
+    label: str | None = None
+    task_group: str | None = None
+    background_since: float | None = Field(
+        default=None, description="Since when a kept document run goes on (epoch s)."
+    )
+
+
+class CommandHistoryResponse(BaseModel):
+    session_id: str
+    total_commands: int
+    history: List[Dict[str, Any]] = Field(
+        description="The last `limit` entries, oldest first, each {type, command, timestamp, "
+        "success, subgoal_error, subgoals_count}: type small_step, document_load or "
+        "document_sync."
+    )
+
+
+class SessionStatsResponse(BaseModel):
+    session_id: str
+    created_at: float
+    duration: float
+    last_activity: float
+    total_commands: int
+    successful_commands: int
+    failed_commands: int
+    success_rate: float | int = Field(description="0 before the first command.")
+    checkpoints_saved: int
