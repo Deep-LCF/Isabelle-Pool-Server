@@ -3,7 +3,8 @@
 Design rationale for Isabelle Pool Server (renamed on 2026-10-05), written down after the fact so the choices — and the
 roads not taken — survive the people who made them. Format per choice: what we chose, what
 the old/alternative option was, pros and cons of each, why the chosen option won, and what
-possibilities the choice deliberately gave up. Bug numbers refer to ISSUES.md; deeper
+possibilities the choice deliberately gave up. Bug numbers refer to ISSUES.md (open bugs) and
+ISSUES_ARCHIVE.md (resolved ones); deeper
 histories live in the internal working notes (not tracked).
 
 ---
@@ -246,7 +247,7 @@ schedules.
 (every endpoint, including `/healthz`, unresponsive). In an asyncio server there is exactly
 one rule: the loop never waits on the prover. The alternative (multi-worker uvicorn) doesn't
 fit because the SessionManager is deliberately a single-process singleton owning one gateway.
-**Gap closed 2026-09-30 (audit SRV-1, ISSUES.md Bug 16):** the idle/pressure cleanup
+**Gap closed 2026-09-30 (audit SRV-1, ISSUES_ARCHIVE.md Bug 16):** the idle/pressure cleanup
 coroutine used to call the synchronous `close_session`, the settle-sleeping memory relief and
 the gateway probe/recovery inline; `/readyz` and `/` ran the (5 s-cached) probe inline too.
 All of them now go through `asyncio.to_thread` (`Sweep.cleanup_once`), and
@@ -288,6 +289,13 @@ cores (`threads=8`) — which is why it's config, not a constant.
 option to the ML scheduler (`isabelle_process.ML:190-199`, `future.ML:314-321`). Measured
 2026-11-15 in one HOL session each (M2, the live layer's own gateways): `threads=2` gives
 4 scheduler workers and 9 ML threads; `threads=8` gives 16 workers and 21 ML threads.
+The levels of `ISABELLE_PARALLEL_PROOFS` (default 2), as Isabelle reads them in an interactive
+session, which every IPS session is (a `Headless.Session`): 0 checks proofs sequentially, and any
+value above 0 gives Isabelle's interactive level 3, which forks proofs at every level, nested
+`have`/`show` bodies included (Isabelle2026 `Pure/PIDE/interactive.ML`, `parallel_proofs`), so 1
+and 2 act the same. The batch levels (1 top-level proofs only, 2 also nested ones) apply to an
+`isabelle build`; big-step's builds do not read this setting. Measured against 0: about 8x on
+independent structured proofs.
 
 ### 1.12 Container is the unit of deployment — and must be native-arch
 
@@ -348,7 +356,7 @@ session's own document. Full
 evidence was in the 2026-08 research notes (`research-use-theories-spike`,
 `research-heap-pool`, `research-style4-feasibility`, `research-lsp-readonly-mode/
 IMPORT_SYNC_PLAN.md`) — NOTE (2026-09-30 review): those folders are no longer under this
-tree's internal working notes; the surviving record is this section and ISSUES.md's work log. The
+tree's internal working notes; the surviving record is this section and the work log in ISSUES_ARCHIVE.md. The
 overlay path's sledgehammer parity became `sledgehammer_at`, and since 2026-09-30 the same
 machinery backs every state query (1.14); the generic one-registration diagnostic
 dispatcher proven in that spike remains a possible upgrade for `diagnostic`.
@@ -416,7 +424,7 @@ purely syntactic ones (where does the header end, is the last command `end`, whi
 contains line N). `verify_chunk` had its own budgeted loop; nothing else did. A looping
 `metis` sent through `POST /commands` therefore blocked the session's single worker thread
 for as long as the loop ran: the Python future timed out, the JVM never returned, and every
-later request queued behind it (audit REPL-2, ISSUES.md Bug 15).
+later request queued behind it (audit REPL-2, ISSUES_ARCHIVE.md Bug 15).
 **Chosen:** two snapshot primitives with different contracts — `node_snapshot` waits only
 for a *stable* session (no pending edits) and is used by every syntactic or
 read-what-is-there query; `settled_node_snapshot(budget_ms)` waits for consolidation under a
@@ -756,7 +764,7 @@ FILE (isabelle-humanize style) rather than emitting chunks: `isabelle_open(path)
 file to a leased session (one `FileBinding` per canonical path), `isabelle_sync` pushes the
 file's current text through `PUT /document` (incremental spliff-diffed replace since Phase
 B1 — a tip edit re-processes only the changed tail; NOTE the diff→edit conversion silently
-corrupted the node whenever an insert sat next to a deletion until 2026-09-30, ISSUES.md
+corrupted the node whenever an insert sat next to a deletion until 2026-09-30, ISSUES_ARCHIVE.md
 Bug 18 — spliff's ops are simultaneous base-coordinate ops, PIDE edits are sequential, and
 the shared `Edit_Utils.diff_edits` now does that mapping in one place), and the read-only tools are
 position-explicit: `isabelle_goal` / `isabelle_command_at_line` (snapshot-based), `hover_info`
@@ -773,7 +781,7 @@ prefix `ISABELLE_MCP_LSP_` so both MCPs run side by side (the pre-merge `mcp_lsp
 inspect and fix it (the dual, `step_chunk_report`) — and one tool surface serving both
 confused models. Splitting keeps each docstring set honest (2.8). Both share the HTTP client
 and the pool/lease design (2.2, 2.3); prover logic stays in the server (2.1).
-**Audit gaps, all four closed 2026-09-30 (ISSUES.md Bugs 17, 19, 20, 21).**
+**Audit gaps, all four closed 2026-09-30 (ISSUES_ARCHIVE.md Bugs 17, 19, 20, 21).**
 **(Bug 21, MCP-4):** file bindings acquire with `reuse_dirty=False`, the same clean-only rule
 as 2.2 — a released binding's session holds the previous file's document and cost a full
 reset on reuse anyway. **(Bug 17, MCP-1):** scratch slots are now taken and
@@ -915,8 +923,9 @@ how PIDE is driven.
 **Pool, leases, admission.** Sessions are keyed by sorted imports, base heap and heap fingerprint. A lease
 is a token presented on every call; expired and abandoned leases are reaped on a timer, as are idle
 sessions. Admission reads the server's own cgroup memory accounting, since the JVM cannot see the prover
-processes' memory, estimates the next session's size by heap, and evicts least-recently-used idle sessions
-before refusing; a refusal carries the facts (used, limit, available, what is leased) so the client can
+processes' memory; a create is admitted on a fresh reading alone, with no size estimated, and before
+refusing it closes idle unleased sessions the largest first, one at a time, with a fresh reading after
+each (`docs/MEMORY.md`); a refusal carries the facts (used, limit, available, what is leased) so the client can
 decide what to do. A prover death is detected on the next call, reported as such, and the session
 discarded; a gateway crash restarts the gateway. Project heaps are built with Isabelle's `Build.build`
 (1.20); at every session start on one, Isabelle's own `build -n` says whether it is still current, and
@@ -929,6 +938,362 @@ pool in `server/app/sessions`; the memory monitor in `server/app/memory`; the gu
 `server/app/strict` and `server/app/core/validate.py`; the MCP servers in
 `mcp_servers/stepwise` and `mcp_servers/lsp`; the experiments in the evaluation repository's
 `evaluation/memory_scaling` and `evaluation/training_metrics`.
+
+## 4. The rules in force (moved here from CLAUDE.md, 2026-11-29)
+
+§§1–3 tell how each choice was made; this part states the rules that hold today, as CLAUDE.md held
+them until the docs diet of 2026-11-29 (CLAUDE.md now keeps one short statement of each and points
+here). The memory rules have their one source in [MEMORY.md](MEMORY.md); the code's layout is in
+[ARCHITECTURE.md](ARCHITECTURE.md). Finding IDs refer to [ISSUES.md](ISSUES.md) and its
+[archive](ISSUES_ARCHIVE.md).
+
+### 4.1 Session management and pooling
+
+The session manager keeps the pool in an OrderedDict (recency order, O(1) moves). Which idle
+sessions are closed for memory or for the pool size is the relief's choice, not the recency order:
+the largest RSS first (the heap where no RSS can be read), one at a time with a fresh reading after
+each (`memory/memory_plan.py`; `docs/MEMORY.md`).
+
+The server maintains a pool of warm Isabelle sessions. Idle sessions (older than
+IDLE_TIMEOUT_SECONDS) are automatically cleaned up by a background task. When the pool is exhausted,
+new sessions are created on-demand up to POOL_SIZE; past it a create closes idle unleased sessions
+as its plan says (largest RSS first), else answers 503 `pool_full`.
+
+### 4.2 Leases and one operation per session
+
+A session has at most one lease (an `X-Lease-Id` that one client holds; a second acquire is refused
+while it is held, round 3 review IR-58). Releasing a lease keeps the session for reuse instead of
+destroying it. Any call under a lease marks the session used and moves its activity time, which the
+reaper reads (`deps.LeasedSession`; owner D5, seventh round), and `acquire` with `reuse_dirty:
+false` never hands out a used session, reads included (SRV-41, audit F13: `enter_theory` and
+`verify_chunk` used to leave a session looking clean). A used session that goes to a new lease
+starts clean (owner, 2026-11-20, A3 (a); `smallstep/clean_start.py`): its history, last report,
+checkpoints and fill job are cleared at acquire, and its document is reset (a new prover) before the
+new holder's first operation, unless that operation is a whole-document load, which resets anyway;
+`reuse_dirty` chooses only whether a used session may be reused. A fill job ends with its lease
+(release forgets it), and a 404 `session_gone` carries an ended session's `fill_job` only for the
+lease that held it (J11, J11b). A request's operations check its lease again once they hold the
+session's lock (`session_ops.check_request`, round 2 A1, re-audit ISO-2): the previous holder's late
+request runs nothing on the next holder's session and gets the answer of a wrong lease. The lease
+dependencies are async (`deps.leased_in_request`, `editing_in_request`): FastAPI runs a sync
+dependency in a copy of the request's context, which the handler never sees, so the request's claim
+(its lease, and whether it changes the document) is recorded there.
+
+One operation per session at a time (SRV-26, 2026-11-15): every session route, every fill-job step
+and the sweep go through `smallstep/session_ops.py` (`run_op` / `start_op`), an `asyncio.Lock` per
+session held until the operation's thread ends; the session is `in_use` meanwhile, reads included. A
+request waits at most its own wait budget, then gets 409 `error: "session_busy"` with `Retry-After`
+(nothing ran; retry). Two more 409s say why nothing ran: `sledgehammer_slots_busy` (every
+server-wide sledgehammer slot stayed in use for the request's wait, which the lock wait and the slot
+wait share; IR-55) and `snapshot_outdated` (the document was still being updated, so nothing was
+read; `Retry-After: 1`; IR-52). While a fill job runs on a session (or its POST loads the text), a
+call that changes the document (step, `verify_chunk`, `PUT …/document`, `enter_theory`, checkpoint
+restore, rollback, diagnostic) answers 409 `fill_in_flight` (nothing ran; `deps.EditingSession`,
+results round B6; checked again once the operation holds the session's lock, so a fill POST that
+arrives between the check and the lock is seen, round 2 A2, re-audit ISO-1): the job's steps use the
+command indices of the document it loaded. `start_op`/`run_op` take a `check` that runs under the
+lock too (a fill job's probe and reload refuse to start past `max_total_s`). A route that calls
+`asyncio.to_thread` on a session directly fails `tests/smallstep/test_session_ops.py`.
+
+### 4.3 The caller contract (owner, 2026-11-17)
+
+Every call that fails or does nothing tells the caller why, what it left and whether a retry helps.
+Every non-2xx body is `{error, detail, state, retry}` (+ `retry_after_s` and `Retry-After` when the
+retry waits): `state` is unchanged | rolled_back | kept | reset | discarded | unknown, `retry` is
+safe | after_seconds | larger_timeout | change_input | new_session | check_state | never | unknown.
+`unknown` (owner, 2026-11-20, round 2 decision 3: "it is up to the caller whether to retry, so no
+automatic retry should be allowed") says the server cannot tell whether a retry helps: the memory
+answers (`memory_pressure`, `pool_full`, `bigstep_time_cut`, `heap_busy`, `bigstep_busy` for its
+memory check, round 2 fixes B5) carry it with their facts and no wait, as does 503 `build_killed` (a
+build killed by signal 9 whose sender the server cannot tell), and nothing in the server, the
+client, the MCP servers or the evaluation harnesses repeats a refused or failed call by itself (a
+session create decides on one memory reading; `ISABELLE_MEMORY_ADMISSION_RETRIES` is gone).
+Fill-step parking stays: a parked step never ran. Every error class in `server/app/errors.py` (and
+`heaps/heap_errors.py`) states the four in its own body, every answer is built by
+`api/v1/answers.py`, and `tests/repo/test_caller_contract.py` fails a hand-built `HTTPException` or
+4xx/5xx `JSONResponse`. Step, chunk, document and big-step answers carry `state`, `retry` and `note`
+(`api/v1/outcomes.py`; Scala `Repl_Result.in_node/inserted/timed_out`); sledgehammer answers
+`outcome: not_run` with `error` when there is no goal. A session the server ended answers 404
+`session_gone` with when and why (and a fill job's last state); a backend error is 502
+`backend_error` with Isabelle's own line; the memory 503's tier is `memory_state`. A rollback never
+removes a document load (409), a rejected theory header inserts nothing (rolled back in both modes),
+`enter_theory` with imports never inserts a second header (the same header again is a no-op; a
+theory that holds other text is 409 `theory_already_begun`, SRV-42), a `report: false` load that
+timed out or inserted nothing answers `reset` (SRV-40), checkpoint ids are never reused. Cancelling
+a fill job (`DELETE …/fill_sorries`, release, either close) returns once its last step has left the
+session, and release and both closes report the job as `fill_job` (SRV-39). The MCP servers pass the
+fields through with advice (`mcp_servers/common/memory_advice.contract_answer`): `retry: unknown`
+gets no time, the advice gives the facts and leaves the choice to the caller; in the MCP's memory
+answer `state` is what the call left and `memory_state` the tier; neither MCP server repeats a
+caller's call (a lost scratch or file session answers `session_gone` and the next call takes a fresh
+one; an answer whose `state` is `discarded`, a 200 as well as an error, drops the session at once in
+both MCP servers (only the session it was about: a late answer never drops a theory entered after
+it, MCP5-1), and a fill status or cancel that answers 404 `session_gone` drops the file's binding,
+MCP4-1; a read during which the fill job ended answers `fill_ended_during_call`) (owner, round 2
+decision 3); they pass a memory answer's `memory_scope`, `heap_mb`, `rss_mb` and `probe_age_s`
+through and word the advice by scope (`prover_cap`: change or split the text, no release advice;
+`container`: it may work once memory frees, read the memory tool first); `check` names the MCP's own
+memory tool, and their memory status tools show `admission` as facts
+(`mcp_servers/common/memory_facts.py`; round 2 fixes B1–B3, MCP side); an LSP load that a memory
+error reset makes the next sync load the file again (A8); the client raises
+`client._base.ServerError` with them. Audit and evidence:
+`claude-work/2026-11-17-plan-caller-reporting-and-features/`,
+`claude-work/2026-11-17-impl-caller-reporting/`.
+
+### 4.4 Small-step and big-step verification
+
+- **Small-step** (execute_command): Interactive, maintains session state, allows checkpoints and
+  rollback. Used for step-by-step proof development. The request `timeout` is a JVM wall budget: a
+  command still running when it expires is ROLLED BACK and reported as `success=false` with a
+  timeout error (retry with a larger timeout) — it never keeps running in the background (ISSUES_ARCHIVE.md
+  Bug 15). The one exception, a timed-out incremental `PUT …/document`, keeps its command, shows it
+  as `background_since` and is bounded by `ISABELLE_KEEP_MAX_S` (SRV-23). A `PUT …/document`
+  restarts the prover only when it must: a fresh session's first load starts no second prover, and
+  an incremental load (`report: true`, the same theory) falls back to the reset path only for a
+  header change, i.e. a first change before the end of `begin` (the texts are diffed after their
+  common prefix, `Edit_Utils.text_diff_edits`) or an edit at its end that leaves no whitespace after
+  `begin` (`Repl_Session.replace_document`). Ported from Zhicheng Hui's fork, PR #3 (round 6). Every
+  step, chunk and document reports `used_sorry` (a `sorry` in the text, or a fact it added that
+  rests on one, also an earlier one; both modes) and `oracles` (U16, SRV-33). The strict mode below
+  is best effort, with known holes (SRV-36: a step read after a document that ends inside an open
+  literal; SRV-37: a theory imported by path), so it is not a guard against an adversarial agent; it
+  is frozen (owner, 2026-11-19). In the strict mode a cheat word (`quick_and_dirty`, `skip_proof`,
+  `smt_oracle`, `eval`, `normalization`, `inductify`) or an unnamed top-level goal (keyword kind
+  `thy_goal_stmt`, names read with Isabelle's own statement grammar, so `lemma "":` is unnamed) is
+  refused with 422 `strict_refused`: before the step runs, on its text, and again after it, on the
+  step's own commands as PIDE parsed them (round 3 review IR-18, IR-19); `sorry` stays a flagged
+  placeholder (owner O9); a fact resting on any other oracle, or on a proof that failed, fails the
+  step; and every failed step is rolled back in the same call (owner O15 (a)), with Isabelle's own
+  error. A step or chunk must start at a token boundary as PIDE reads the node: one whose text
+  continues a comment, string or cartouche the earlier text left open fails with a plain error, in
+  both modes (strict rolls it back; permissive keeps it as Isabelle reads it; IR-40, owner O21).
+  Responses also carry `failed_proofs`, the facts the text added that rest on a proof that failed,
+  with Isabelle's error (IR-44). A strict document keeps Isabelle's errors, also with `report:
+  false` (IR-41), and is reset on a door finding, an oracle, a check that could not run or a load
+  that timed out (owner Q1); the fill input is refused (IR-47), and a fill job whose split-pass
+  reload is refused or times out (also reset) ends `status: "error"`, its `error` saying why and
+  that the document was reset, its rows and `patched_text` kept with the splits reverted (IR-61,
+  owner 2026-11-17). A failed proof is a row of the walk, never `probe_failed`. Cost: two overlay
+  queries per step; the fact names stay in the prover (IR-37).
+- **Big-step** (verify_bigstep_text): Batch verification via Isabelle's build, no session reuse,
+  good for whole-theory checking and parallelization. It runs Isabelle's `process_theories` through
+  the component's fixed-argument tool `ips_process_theories -l <field> -D <dir> <theory>` (round 7b,
+  sheet 3.1 (b)): Isabelle builds the theory as its private `Draft` session on the field's image, in
+  a folder it creates and deletes with the session's build database, and the tool exits with the
+  build's return code; no ROOT is written and no build database stays (a build IPS kills at its
+  deadline leaves that folder in Isabelle's temporary directory). In the strict mode
+  (`ISABELLE_ALLOW_ML_COMMANDS=false`) the build also runs a server-written check theory, a second
+  theory of the `Draft` session that imports `Draft.<theory>` (`strict/strict_check.py`, ML in
+  `server/repl/src/ml/IPS_Strict.ML`; S3f, SRV-25): it refuses `sorry`/`\<proof>`, the tokens
+  `quick_and_dirty`, `skip_proof`, `smt_oracle`, `eval`, `normalization`, `inductify` (Isabelle's
+  own lexer, every spelling), unnamed top-level goals, and any fact resting on any oracle
+  (quickcheck's generator equations excepted), and the error says which. `field` and `theory_name`
+  are validated (SRV-27), and in both modes a `theory_name` Isabelle declares global (`Main`,
+  `Complex_Main`, `Pure`, …) is refused with 422 `theory_name_refused`: the build would check the
+  library's theory, not the text (IR-20). In the permissive mode big-step is a plain build with
+  Isabelle's own verdict. Big-step runs no walk, so its answers carry `used_sorry`, `oracles` and
+  `failed_proofs` as `null` (B4). A build killed by signal 9 is no verdict on the text, judged by
+  the sessions' kill rule (`docs/MEMORY.md` §7; the big-step kill rule (a), round 7a): the kill is
+  the build tool's own exit code, 137 or −9 (Isabelle's build tool exits with the largest return
+  code of its sessions; no build log database is read, sheet 2.6 (a)), and the container's OOM-kill
+  count is read at the build's start and end. Killed while the count rose, it answers 503
+  `memory_pressure` (`state: unchanged`, `retry: unknown`) (round 2 decision 1, replacing B2's 200
+  `after_seconds`; that build's own error: nothing else stops); killed while it did not rise, or
+  with no count to compare, 503 `build_killed` (`state: unchanged`, `retry: unknown`, `killed_by:
+  signal_9`, `memory_cause: unknown`: the server cannot tell who sent the signal). This is told by
+  process facts only, never the log's text (second fix round B1, MEM3-1). A build whose prover
+  reached its own heap cap (Poly/ML prints "Run out of store", then "Failed to recover", and exits
+  1) is a failed build: 200, `success: false`, `retry: change_input`, as a failed proof answers; the
+  same text fails again at the same cap, and the MCP-comparison arbiter scores it unsolved (MEM4-3).
+  The project's client waits for a big-step answer for the request's `timeout` plus
+  `client.execution.BIGSTEP_ANSWER_GRACE_S` (60 s, at least the server's kill of a timed-out build),
+  so the 200 `larger_timeout` and the 503 `bigstep_time_cut` reach the caller (round 2 fixes C1).
+  Its `timeout` is bounded (`> 0`, at most `ISABELLE_REQUEST_TIMEOUT_CAP`, finite) and covers the
+  whole request: the waits for a build slot and for the same text's earlier build count in it, and a
+  request whose budget runs out while waiting answers 409 `bigstep_busy` (nothing was built, `retry:
+  after_seconds`); the memory gate runs again once the build's slot is held, for heap builds too
+  (B9). Both memory checks keep the request's deadline too (a check that cannot finish in time
+  answers 409 `bigstep_busy` naming the memory check) and run on two threads of their own
+  (`MemoryPolicy._admission_executor`), so a default thread pool full of session operations cannot
+  hold a big-step or heap admission (isolation round 2 E1, BIG-2); the heap route's first check runs
+  there too, bounded by `Heap.ADMISSION_WAIT_S` (30 s; past it 409 `heap_busy`, `retry: unknown`,
+  nothing built; round 2 decision 4 (b)). A build that times out answers in one of two ways (owner
+  Q2 = (c), isolation round 2 B3): when the waits before it started (a build slot, the same text's
+  build, the memory admission, the first read of Isabelle's global-theory table) took at most
+  max(`Timeouts.BIGSTEP_SETUP_ALLOWANCE_S` = 1 s, `BIGSTEP_SETUP_ALLOWANCE_FRACTION` = 5% of the
+  timeout) (`build_verify.setup_allowance`; round 2 decision 2 (b)), the build had its full time and
+  the answer is 200, `success: false`, `state: unchanged`, `retry: larger_timeout`; when they took
+  more, the build did not have its full time and the answer is 503 `bigstep_time_cut` (`state:
+  unchanged`, `retry: unknown`; `build_s`, `waited_s`, `timeout_s` in the body): nothing was
+  verified, a server error, not a verdict. Its cache is keyed by the text, `theory_name`, the field,
+  its dependencies and the mode, and capped (B3). The MCP-comparison arbiter records the server's
+  `ml_mode` with every score (audit F7); it scores by the answer's `retry` (solved:
+  `theory_verified`; unsolved: `change_input`, `larger_timeout`; no verdict: any other word,
+  `unknown` included, or no answer at all), and it stops the run (exit 2) only on an answer that
+  proves the setup wrong (no `retry`, as from a server older than the caller contract such as `main`
+  at c723e06, a body that is not JSON, `retry: never`, a 422 on its own input,
+  `theory_name_refused`; round 2 fixes D2), keeping the attempt unscored for `--resume` (the
+  evaluation repository's `common/arbiter.py` `ArbiterStop`, `run_until_stopped`); no check says
+  whether a permissive score rests on ML in the text (the gate that tried was removed, owner
+  2026-11-19; a checker is designed and frozen, 2026-11-20). A timed-out build is killed with its
+  Poly/ML process (each build carries a marker in its environment, SRV-38). IPS's kill at the
+  request's deadline is the build's only time limit: Isabelle's build `timeout` option is not
+  passed, since its timer starts only after the JVM and the session setup, so it cannot keep the
+  request's deadline (sheet 2.6 (d)).
+
+### 4.5 Sledgehammer
+
+Sledgehammer is exposed end-to-end as a small-step automation primitive: the
+`isabelle_pool_server_sledgehammer` Query_Operation in server/repl/src/ml/IPS_Sledgehammer.ML runs
+Isabelle's sledgehammer as a PIDE overlay on a host command (Document_Utils.overlay_query),
+Backend_Probes.sledgehammer hosts it on the document's last command (the LSP-like sledgehammer_at
+hosts it on the command at a given line — same operation), and the FastAPI endpoint POST
+/api/v1/sessions/{session_id}/sledgehammer (routes/automation.py, schemas
+SledgehammerRequest/SledgehammerResponse) runs it on the current proof goal under a lease. Outside a
+proof it returns no suggestions. No text edit is made, so nothing can leak into the proof script.
+`success` (and `found` of `/sledgehammer_at`) is true only for a `Try this:` line; both carry
+`outcome`/`method` from success_checker.classify_sledgehammer. The server-side **fill_sorries job**
+(merged 2026-10-21 from impl-de-sorry) builds on the same mechanism: the
+`isabelle_pool_server_sledgehammer_fill` Query_Operation (max_proofs, optional prover list, a
+`subgoals=N` line) hosted on a command by chunk-report index
+(Document_Utils.sledgehammer_at_command_json, the session's `FillQueries` in fill/fill_queries.py);
+fill/fill_sorries.py runs it sequentially on every `sorry` of a submitted text, patches the proof,
+reports an ETA, and is started/polled/cancelled via routes/fill.py; automation/sledgehammer_slots.py
+is the one counter for interactive sledgehammers and fill steps (a fixed
+`ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER`; no new solver while a fresh reading says critical — jobs
+park, interactive calls are refused; with memory management off a wait for a slot is a queue, never
+a park); memory/atp_attribution.py walks the gateway JVM's descendants (the solvers run in their own
+sessions under `bash_process`) and attributes their RSS to the session whose step runs
+(`sledgehammer_mb` / `_peak_mb` / `_shared_with` in `GET /api/v1/memory`). The LSP MCP exposes it as
+`isabelle_fill_sorries` / `isabelle_fill_status` / `isabelle_fill_cancel`. Each interactive
+suggestion is checked the same way (owner ii (a); 10 s in all; design A: Isabelle's oracles of the
+suggestion's own closed theorem on its subgoal, no hypothesis read): `success` / `found` / `outcome:
+proved` only for one whose theorem holds no `skip_proof`; the others are listed only in
+`rests_on_sorry: [{method, lemmas, reason}]`, never in `suggestions`, `results` or `raw_output` (an
+unchecked one too; owner Q3, second fix round A5; both MCP sledgehammer tools filter the same way,
+`mcp_servers/common/proof_search.py`); their `Try this:` line, and the status line of a prover that
+is that proof's method ("simp found a proof...", "simp: Duplicate proof"; Isabelle2026 runs try0's
+methods as provers), are in none of `suggestions`, `results`, `raw_output` (fourth fix round R-1);
+an `apply` or `prefer i apply` suggestion (sledgehammer prints one for a goal with two or more
+subgoals) is checked on its subgoal like a `by` (owner, third fix round A2, SORRY4-2); a check that
+could not run is said apart from one that rests on sorry, with `retry: unknown` (`change_input` when
+every proof rests on sorry; never `safe`), and `/sledgehammer_at` carries `state` and `retry` then;
+when all rest on sorry, `outcome: rests_on_sorry`, `error` names the lemmas, `retry: change_input`
+(no `del:` there; FILL2-10). NOTE: the Query_Operation registrations are intentionally at the top
+level of each ML file, after its structure (the structure only holds the functions); see commit
+ca73379 for the original placement conflict.
+
+### 4.6 The fill job and the sorry check (design A)
+
+The client's `fill_sorries()`, `fill_status()` and `fill_cancel()` (`client/async_client.py`)
+start, poll and stop it; the LSP MCP's tools wrap it (`mcp_servers/lsp/README.md`). The request's
+fields `try0_s` (5), `nitpick_s` (10), `isar` (true), `split` (true) and `parallel` (1) select the
+stages (`fill/fill_stages.py`); `timeout_s` is the per-sorry sledgehammer budget (default
+`ISABELLE_FILL_TIMEOUT_S`, 30 s) and `max_total_s` the job's wall budget, parking included
+(default `ISABELLE_FILL_MAX_TOTAL_S`, 600 s; the rest is skipped).
+
+fill_sorries() starts the server-side job on every `sorry` of a text (202; per-sorry results, ETA,
+`patched_text`), fill_status() polls it, fill_cancel() stops it.
+
+Staged since 2026-11-10 (fill/fill_stages.py): try0 -> nitpick on failure (outcome `false`) ->
+sledgehammer -> isar retry -> intro-split with a second pass on the leaves; `parallel` siblings;
+options `try0_s`/`nitpick_s`/`isar`/`split`/`parallel`; rows carry `stage`, `goal`, `shape`,
+`split`, `nitpick`, and a split row its `leaves` (each leaf's outcome, method, reason, nitpick);
+`pass` says which pass runs, `current` stays an index into the targets; a cancel keeps the proof of
+the step it waited for, and every untried row says why (results round B5). `max_total_s` covers the
+parallel helpers (none is acquired after it, each load gets the time left), the probe and the
+split-pass reload check it again once they hold the session, and work it cuts never reads as tried
+and failed: an untried leaf, a split with untried leaves and a skipped isar retry say `max_total_s`
+in their reason and carry `cut_by: max_total_s`, which the LSP advice reads (never the reason's
+words) and answers with "call again" (round 2 C1–C3). A split row is closed whenever its pass ends
+or is cut (`fill/fill_splits.py`, `close_split`): no leaf tried, back to the hammer's verdict; some,
+kept with its proved leaves or reverted; a cancel or an error closes it too, a leaf's late result
+closes it again, and `patched_text` never keeps a skeleton Isabelle did not check (round 2 C4).
+`pass` says 2 from the split pass's reload on: the LSP MCP then refuses file reads, since the
+session holds the job's text (round 2 D1).
+
+**The sorry check is design A** (the replacement round; owner, 2026-11-24: "Adapte A";
+`claude-work/2026-11-24-plan-sorry-check-rethink/PROPOSAL.md`): IPS reads Isabelle's own two records
+and rebuilds no third.
+
+**Per row** (and per interactive suggestion): a found proof is `proved` when Isabelle accepts it at
+its place and its own closed theorem holds no `skip_proof` oracle (IPS_Sorry_Check.ML replays it on
+a goal of its own, Isabelle's `subgoal` without its focus, unforked, and reads
+`Thm_Deps.all_oracles`; no hypothesis is read); else `rests_on_sorry` with `rests_on` the sorried
+theorems the walk names, or `error` "could not be read: …" when a fact it uses has a failed proof.
+Another oracle than `skip_proof` (`eval`, `normalization`; permissive mode) is accepted, as Isabelle
+accepts it: the row is `proved` and names it in `oracles` (owner D3, seventh round). Sledgehammer's
+`using <facts> prefer i apply <method>` line runs its leading `using` and `prefer` at the host
+(ROW8-1). A proof that uses another target of the same job reads `rests_on_sorry` (that target still
+has `sorry` in the job's document; the split pass checks its leaves against the submitted text with
+only the split skeletons in, owner D2, seventh round, and the LSP advises "this job proved X; call
+again" when the final load proved it); no row waits on another ("a lemma should never be proven by
+some lemma that contains sorry", owner 2026-11-21, held per row for a sorried theorem used and per
+lemma by Isabelle's record).
+
+**Per lemma**, after the final load of `patched_text`: `lemmas: [{name, line, verdict, cause,
+rests_on, sorry_lines, oracles, error}]`, one per goal statement (Isabelle's goal-statement kind,
+`thy_goal_stmt`), from Isabelle's record of every stored fact (`fact_records`, each fact placed only
+by the report index of the command that bound it; `sorry_check/fill_lemmas.py`), the names each
+statement binds as Isabelle's statement grammar reads them (IPS_Sorry_Check `goal_names`), and the
+skip-proof commands left in each lemma's text (`sorry` and `\<proof>`; an Isabelle build rejects
+them; owner decision 3, LEMMA8-2): `proved` (another oracle named in `oracles`, owner D3),
+`rests_on_sorry`, or `cannot_be_read` with its `cause` (owner D4, seventh round): `failed_proof` (a
+failed proof or command in it, Isabelle's error; `oops`), `unnamed` (an unnamed statement stores no
+fact), `read_failed` (IPS could not read the record); the LSP words each cause; `lemmas: null` when
+no final load ran or a proof landed after it (then `late_proof`, unless the check already had a
+cause, which a late proof never replaces; the document flag reads false), `final_check.cause` says
+why. A `sorry` that an `obtain`, `consider`, case premise or `subgoal` premise carries shows at the
+lemma, not the row: Isabelle records it there.
+
+**The final load** (`fill/fill_final.py`) runs when the job ends by itself, by a DELETE, or with
+only a helper lost, once, and confirms the rows: `confirmed: true`; a row it rejects is dropped from
+`patched_text` (`confirmed: false`, Isabelle's error in its reason) and the text loaded again;
+`confirmed: null` when no final load ran; it never re-reads a row. The job's sledgehammer gets
+`del:` for every fact resting on sorry.
+
+Known limits (Isabelle's own blind spots): the one list `client/fill_limits.py`
+(`FILL_CHECK_LIMITS`), from which the LSP's tool description is generated.
+
+Every fill load and step reads its memory error the same way: the split reload as the final load
+(`load_undone` with its `since`; the pass ends with the reason, and `split_end` gives it as fields);
+a prover found dead in a step, the probe, the split reload, the final load or the fill POST is
+judged by the memory hooks, as every route's is (`docs/MEMORY.md` §8); a living prover's memory
+error is that step's or load's own, nothing else stops (the memory round, sub-decision ①). No final
+load starts once the job's prover died of memory, or past `max_total_s` (`why_not`, read under the
+session's lock before each load); a final load that runs out of memory reads Poly/ML's own line; the
+ETA counts the check (A4).
+
+Rows carry `confirmed`, the body `final_check: {status, loads, reason, cause,
+document_holds_patched_text, note}`, `lemmas`, `stopped_by`, `memory_scope` (a job a memory error
+stopped: `prover_cap`, `container`, or `gateway` after its gateway's memory end) and `split_end`
+(null, or why the split pass ended early: `cause`, `reason`, a timed-out reload's `memory_state`,
+`heap_mb`, `probe_age_s`, `memory_record`).
+
+Two fields say why a job ended, as words defined once (`fill/fill_ends.py`; owner Q4, fourth fix
+round C1): `stopped_by`, on the body and the 404 `fill_job` of a discard, a gateway restart or the
+reap (for the lease that held it; the reaper re-judges a session under the pool's lock before it
+cancels the job and again in its close, and skips a session another lease took meanwhile or its
+judged lease used since the judgment, where every call under the lease is a use
+(`deps.leased_session` moves the activity time; owner D5, seventh round): `sessions/reap.py`, fifth
+fix round C1, FILLEND6-2, FILLEND6-5), null when the job ended by itself, else `memory_error`,
+`cancel`, `release`, `close`, `reap` or `session_lost`; `final_check.cause`, null when the check
+confirmed or was not needed, else `max_total_s`, `memory_error`, `release`, `close`, `reap`,
+`session_lost`, `job_error`, `load_failed` or `second_check`. A caller reads these, never the
+`error` or `reason` texts. A job being stopped says `stopping: true` with ETA 0, and a second
+cancel, a release or a close waits for the same end (owner Q7, C2).
+
+The LSP MCP reads `stopping` (the job is ending: poll, do not resubmit) and reads only fields, never
+a phrase of `reason` or `error`: `stopped_by`, `final_check.cause`, per row and leaf `outcome`,
+`rests_on`, `tried`, `cut_by` (an end word of `fill_ends`) and `confirmed`, and the lemma verdicts:
+after `memory_error` in any of them no new job is advised (whether one helps is unknown), also on a
+DELETE's 404 record, `max_total_s` names the budget; its fill advice lives in
+`mcp_servers/lsp/fill_advice.py`.
+
+### 4.7 Caching (optional)
+
+Session caching can be enabled to reuse initialized sessions for the same import dependencies. By
+default disabled to avoid stale state issues.
 
 ## Cross-cutting lesson
 

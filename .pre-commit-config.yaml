@@ -14,6 +14,8 @@ repos:
       - id: check-toml
       - id: check-merge-conflict
       - id: check-added-large-files
+        # The tracker's archive grows with every closed row and the work log; it is text.
+        exclude: ^docs/ISSUES_ARCHIVE\.md$
       # Left as they are: tests/fixtures/ (recorded output the tests compare) and init.thy (its
       # bytes are in the sorry-check record's pin, tests/fixtures/sorry_check_record.txt).
       - id: trailing-whitespace

@@ -202,8 +202,9 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
 
   // Per-session parallelism (configurable; conservative defaults to bound peak heap
   // under concurrent sessions).
-  //   parallel_proofs=2 forks nested `have`/`show` proof bodies (independent haves run
-  //     concurrently); 1 = top-level proofs only; 0 = sequential.
+  //   parallel_proofs > 0 forks proofs at every level, nested `have`/`show` bodies included
+  //     (a headless session is interactive: Isabelle maps 1 and 2 alike to its level 3,
+  //     Pure/PIDE/interactive.ML); 0 = sequential.
   //   threads is CAPPED (default 4, not 0=auto) so M concurrent sessions do not each
   //     grab all cores and oversubscribe / spike peak heap into an OOM.
   private val parallel_proofs_opt: String =

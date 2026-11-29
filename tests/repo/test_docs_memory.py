@@ -10,6 +10,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DOC = ROOT / "docs" / "MEMORY.md"
+#: The docs that took CLAUDE.md's and AGENTS.md's detail in the docs diet (2026-11-29).
+MOVED_HOMES = (
+    ROOT / "docs" / "ARCHITECTURE.md",
+    ROOT / "docs" / "DEVELOPMENT.md",
+    ROOT / "deploy" / "README.md",
+)
 
 
 def _models() -> list:
@@ -73,7 +79,8 @@ def test_every_default_docs_memory_states_is_the_codes():
 
 def test_no_removed_memory_mechanism_is_named_as_present():
     """The replacement round removed the release ledger's module and setting, the liveness wait and
-    the two GC passes (B1, B2, B4): neither docs/MEMORY.md nor CLAUDE.md names them."""
+    the two GC passes (B1, B2, B4): neither docs/MEMORY.md nor CLAUDE.md names them, nor the docs
+    that took CLAUDE.md's detail in the docs diet (2026-11-29)."""
     removed = (
         "release_ledger.py",
         "prover_exit",
@@ -86,7 +93,7 @@ def test_no_removed_memory_mechanism_is_named_as_present():
         "at most two GCs",
         "at most two passes",
     )
-    for path in (DOC, ROOT / "CLAUDE.md"):
+    for path in (DOC, ROOT / "CLAUDE.md", *MOVED_HOMES):
         text = path.read_text()
         assert not [r for r in removed if r in text], (path.name, [r for r in removed if r in text])
 
@@ -104,7 +111,7 @@ def test_agents_md_and_design_choices_name_no_removed_memory_rule():
         "settle between evictions, retry admission",
         "settle/retry came from",
     )
-    for path in (ROOT / "AGENTS.md", ROOT / "docs" / "DESIGN_CHOICES.md"):
+    for path in (ROOT / "AGENTS.md", ROOT / "docs" / "DESIGN_CHOICES.md", *MOVED_HOMES):
         text = path.read_text()
         assert not [r for r in removed if r in text], (path.name, [r for r in removed if r in text])
     choices = (ROOT / "docs" / "DESIGN_CHOICES.md").read_text()

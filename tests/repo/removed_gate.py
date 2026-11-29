@@ -39,6 +39,8 @@ DOCS = (
     "docs/MEMORY.md",
     "CLAUDE.md",
     "AGENTS.md",
+    "docs/ARCHITECTURE.md",
+    "docs/DEVELOPMENT.md",
     "README.md",
     "mcp_servers/README.md",
     "mcp_servers/lsp/README.md",

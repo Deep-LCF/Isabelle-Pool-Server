@@ -1,11 +1,14 @@
-"""No finding ID in product code: the history lives in ``docs/ISSUES.md`` (CLAUDE.md, "Code
-organisation": a comment says what the code does and, briefly, why).
+"""No finding ID in product code: the history lives in ``docs/ISSUES.md`` and its archive,
+``docs/ISSUES_ARCHIVE.md`` (CLAUDE.md, "Code organisation": a comment says what the code does and,
+briefly, why).
 
 The IDs are read from the tracker itself, never from a list kept here: every token of the
 tracker's ID form (capitals and digits, a hyphen, a number, an optional letter: ``SRV-26``,
-``IR-13a``, ``SORRY7-1``) that ``docs/ISSUES.md`` names, the rows' IDs and the IDs their text and
-sections cite. A token that names a text encoding by Python's codec registry (``UTF-16``) is a
-standard's name, not a finding. The product files are the tracked files of the server, the REPL
+``IR-13a``, ``SORRY7-1``) that either file names, the rows' IDs and the IDs their text and
+sections cite. ``docs/ISSUES.md`` keeps the open rows under "## Open Findings Tracker", the
+archive the closed ones under "## Closed Findings Tracker"; a row is in one of them only. A
+token that names a text encoding by Python's codec registry (``UTF-16``) is a standard's name, not
+a finding. The product files are the tracked files of the server, the REPL
 backend's sources and scripts, the deployment scripts, the client and the MCP servers; their
 ``*.md`` files are documentation, as ``docs/`` is.
 """
@@ -19,7 +22,11 @@ from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-TRACKER = ROOT / "docs" / "ISSUES.md"
+#: Each tracker file and the heading of its table of rows.
+TRACKERS = (
+    (ROOT / "docs" / "ISSUES.md", "## Open Findings Tracker"),
+    (ROOT / "docs" / "ISSUES_ARCHIVE.md", "## Closed Findings Tracker"),
+)
 PRODUCT_ROOTS = (
     "server/app",
     "server/repl/src",
@@ -42,20 +49,25 @@ def _is_encoding(token: str) -> bool:
 
 
 def _tracker_lines() -> list[str]:
-    return TRACKER.read_text(encoding="utf-8").splitlines()
+    return [line for path, _ in TRACKERS for line in path.read_text(encoding="utf-8").splitlines()]
 
 
-def _row_ids() -> list[str]:
-    """The first cell of each row of the Open Findings Tracker table (``IR-36 (note)`` gives
-    ``IR-36``)."""
-    lines = _tracker_lines()
-    start = next(i for i, line in enumerate(lines) if line.startswith("## Open Findings Tracker"))
-    end = next(i for i, line in enumerate(lines) if i > start and line.startswith("## "))
+def _rows(path: Path, heading: str) -> list[str]:
+    """The first cell of each row of the file's table under ``heading`` (``IR-36 (note)`` gives
+    ``IR-36``); the table's section ends at the next "## " heading or the file's end."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(heading))
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
     rows = [
         line for line in lines[start:end] if line.startswith("| ") and not line.startswith("|---")
     ]
     cells = [row.split("|")[1].strip() for row in rows]
     return [cell.split()[0] for cell in cells if cell != "ID"]
+
+
+def _row_ids() -> list[str]:
+    """The rows of both files: the open ones and the archived ones."""
+    return [i for path, heading in TRACKERS for i in _rows(path, heading)]
 
 
 @lru_cache(maxsize=1)
@@ -90,6 +102,17 @@ def test_every_row_id_has_the_id_form() -> None:
     assert len(ids) > 300
     odd = [i for i in ids if not re.fullmatch(ID_FORM, i)]
     assert not odd, f"tracker row IDs outside the ID form {ID_FORM}: {odd}"
+
+
+def test_each_row_is_in_one_tracker_file() -> None:
+    """The split keeps a row in one file: open in docs/ISSUES.md, closed in the archive."""
+    open_ids = _rows(*TRACKERS[0])
+    closed_ids = _rows(*TRACKERS[1])
+    assert open_ids and closed_ids
+    twice = sorted(set(open_ids) & set(closed_ids))
+    assert not twice, f"rows in both tracker files: {twice}"
+    dup = sorted(i for i in set(open_ids + closed_ids) if (open_ids + closed_ids).count(i) > 1)
+    assert not dup, f"rows listed twice: {dup}"
 
 
 def test_the_ids_include_every_row_and_the_ids_cited() -> None:

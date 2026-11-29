@@ -1,6 +1,6 @@
 # Moved paths (the restructure, 2026-11-25; the unit tests, 2026-11-28)
 
-The records in `docs/ISSUES.md` and `claude-work/` name files by the paths they had then. File
+The records in `docs/ISSUES.md`, `docs/ISSUES_ARCHIVE.md` and `claude-work/` name files by the paths they had then. File
 names stayed; this table gives each old path its new place. Phase 0 and phase 1 part 1 (branch
 `restructure-phase01`): every component moved into a package of its own under `server/app/`,
 except the session pool and memory. Memory moved with the memory design (B) (restructure step 9,

@@ -25,8 +25,10 @@ It serves three purposes on one core:
 It is implemented by Xuanwei Ren (University of Edinburgh) and grew out of two earlier,
 unpublished REPL prototypes by Tom Milan (University of Cambridge) and Zijing Li
 (University of Edinburgh). The design rationale is in
-[docs/DESIGN_CHOICES.md](docs/DESIGN_CHOICES.md); the bug log and dated work log in
-[docs/ISSUES.md](docs/ISSUES.md). What changed in each release, and what to do when you upgrade:
+[docs/DESIGN_CHOICES.md](docs/DESIGN_CHOICES.md), the code's layout in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); the open bugs and findings in
+[docs/ISSUES.md](docs/ISSUES.md), the resolved ones and the dated work log in
+[docs/ISSUES_ARCHIVE.md](docs/ISSUES_ARCHIVE.md). What changed in each release, and what to do when you upgrade:
 [CHANGELOG.md](CHANGELOG.md).
 
 ## Repository map
@@ -40,7 +42,7 @@ unpublished REPL prototypes by Tom Milan (University of Cambridge) and Zijing Li
 | `deploy/` | Dockerfile, setup scripts, systemd unit, monitoring configs, operations and troubleshooting; [deploy/README.md](deploy/README.md) |
 | `examples/` | `demo.ipynb` (HTTP client and both MCP servers end to end), demo theories, a heap demo project |
 | `tests/` | Unit tests, no Isabelle needed (`pytest` from the repo root) |
-| `docs/` | Design choices, issues and work log, installation by hand, feature inventory, experiment write-ups |
+| `docs/` | Architecture, development, design choices, memory, issues (open; the archive: closed, work log), installation by hand, feature inventory, experiment write-ups |
 | `archive/` | Frozen material (the RC0 image notes) |
 
 ## Setup
@@ -235,8 +237,10 @@ memory protocol and a smoke test without an agent are in
   experiments: their own repository (the evaluation repository; it installs this repository's
   client and names an IPS checkout to start the server and the MCP servers from);
   experiment write-ups under [docs/experiments/](docs/experiments/).
-- Developer reference: [CLAUDE.md](CLAUDE.md) / [AGENTS.md](AGENTS.md) (architecture,
-  conventions, environment variables), [docs/FEATURE_INVENTORY.md](docs/FEATURE_INVENTORY.md).
+- Developer reference: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (the code's layout),
+  [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (setup, checks, tests, CI, the lock),
+  [CLAUDE.md](CLAUDE.md) (the rules for coding agents; [AGENTS.md](AGENTS.md) points to it),
+  `.env.example` (every setting), [docs/FEATURE_INVENTORY.md](docs/FEATURE_INVENTORY.md).
 - Tests: `pytest` from the repo root (about 2800 cases, no Isabelle needed). CI
   ([.github/workflows/ci.yml](.github/workflows/ci.yml)) installs the lock
   ([pylock.dev.toml](pylock.dev.toml): the runtime, the `mcp` and `dev` extras) and runs the unit

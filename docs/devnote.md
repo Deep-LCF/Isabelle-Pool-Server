@@ -15,5 +15,5 @@ Performance benchmarks (small-step / big-step throughput) are a separate thing:
 `evaluation/results/benchmark_runs.json` + `evaluation/runs_analysis.ipynb`. These paths are
 the evaluation repository's (the evaluation moved there on 2026-11-27).
 
-Architecture rationale is in `DESIGN_CHOICES.md`; the bug log and dated work
-log are in `ISSUES.md`.
+Architecture rationale is in `DESIGN_CHOICES.md`; the open bugs are in `ISSUES.md`,
+the resolved ones and the dated work log in `ISSUES_ARCHIVE.md`.

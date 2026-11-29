@@ -1,4 +1,4 @@
-"""Live regression test for the import check (docs/ISSUES.md Bug 25; review
+"""Live regression test for the import check (docs/ISSUES_ARCHIVE.md Bug 25; review
 5a4ff3a S2): the Scala side (the wrapper theory's ancestry, name resolution)
 is covered only against a running server, so this matrix is kept as an opt-in
 test. It needs a server with the HOL heap:

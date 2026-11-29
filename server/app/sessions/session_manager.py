@@ -111,7 +111,7 @@ class SessionManager:
 
         # Bound concurrent sledgehammer (heavy ML) calls server-wide. Without
         # this, a burst of simultaneous sledgehammers spikes memory and can
-        # OOM-kill the shared gateway JVM (see docs/ISSUES.md).
+        # OOM-kill the shared gateway JVM (see docs/ISSUES_ARCHIVE.md).
         self.max_concurrent_sledgehammer = Server.MAX_CONCURRENT_SLEDGEHAMMER
         self.slots = SledgehammerSlots(self, Server.MAX_CONCURRENT_SLEDGEHAMMER)
         self.atp = AtpAttribution(self)  # the solvers' memory, attributed to their session
