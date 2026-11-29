@@ -369,7 +369,7 @@ class Connections:
                 log.info(
                     "MCP connection %s made no call for %d s: released %s",
                     conn.label,
-                    int(idle_for),
+                    round(idle_for),
                     what,
                 )
         return released
@@ -378,7 +378,7 @@ class Connections:
         """What the caller is told on its next call after an idle release."""
         setting = f" ({self.setting} = {self.idle_s:g} s)" if self.setting else ""
         return (
-            f"This connection made no call for {int(idle_for)} s{setting}, so the MCP "
+            f"This connection made no call for {round(idle_for)} s{setting}, so the MCP "
             f"released what it held on the prover server: {'; '.join(what)}. This call "
             f"started fresh." + (f" {self.hint}" if self.hint else "")
         )
