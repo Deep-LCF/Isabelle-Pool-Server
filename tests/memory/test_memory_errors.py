@@ -82,10 +82,12 @@ class _Manager:
     def _jobs(self) -> Dict[str, _Job]:
         return self.jobs
 
-    async def cancel_job(self, sid: Any, session: Any = None, **_kw: Any) -> bool:
+    async def cancel_job(
+        self, sid: Any, session: Any = None, final: bool = False, stopped_by: Any = None
+    ) -> bool:
         self.cancelled.append(str(sid))
         job = self.jobs[str(sid)]
-        job.cancelled, job.error, job.status = True, why or job.error, "error"
+        job.cancelled, job.status = True, "error"
         return True
 
     def get_session(self, session_id, lease_id=None, require_lease=True):
