@@ -112,8 +112,8 @@ async def restore_checkpoint(
         {
             403: LEASE_INVALID,
             404: SESSION_NOT_FOUND,
-            409: FILL_IN_FLIGHT + " Also nothing_to_roll_back (a document load is never rolled "
-            "back; nothing was).",
+            409: FILL_IN_FLIGHT + " Also nothing_to_roll_back: the backend rolled nothing back "
+            "(a document load is never rolled back).",
             503: MEMORY_PRESSURE,
         }
     ),
