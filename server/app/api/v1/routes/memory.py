@@ -11,8 +11,9 @@ from server.app.core.logging import get_logger
 from server.app.memory import safety_net
 
 from ..deps import SessionManagerDep
+from ..tags import Tag
 
-router = APIRouter(tags=["memory"])
+router = APIRouter(tags=[Tag.OPERATIONS])
 logger = get_logger(__name__)
 
 _SESSION_FIELDS = (

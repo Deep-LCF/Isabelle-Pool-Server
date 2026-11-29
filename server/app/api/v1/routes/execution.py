@@ -90,8 +90,9 @@ from ..schemas.execution_models import (
     ParseTheoryHeaderResponse,
 )
 from ..serializers import parse_command_range, preview
+from ..tags import Tag
 
-router = APIRouter(tags=["execution"])
+router = APIRouter()
 logger = get_logger(__name__)
 
 
@@ -126,7 +127,9 @@ async def header_answer(
     return refused
 
 
-@router.post("/api/v1/sessions/{session_id}/commands", response_model=CommandResponse)
+@router.post(
+    "/api/v1/sessions/{session_id}/commands", tags=[Tag.EXECUTE], response_model=CommandResponse
+)
 async def execute_command(
     request: CommandRequest, session: EditingSession, session_manager: SessionManagerDep
 ):
@@ -203,7 +206,11 @@ async def execute_command(
     )
 
 
-@router.post("/api/v1/sessions/{session_id}/verify_chunk", response_model=ChunkVerifyResponse)
+@router.post(
+    "/api/v1/sessions/{session_id}/verify_chunk",
+    tags=[Tag.EXECUTE],
+    response_model=ChunkVerifyResponse,
+)
 async def verify_chunk(
     request: ChunkVerifyRequest,
     session: EditingSession,
@@ -344,7 +351,11 @@ async def verify_chunk(
     )
 
 
-@router.put("/api/v1/sessions/{session_id}/document", response_model=DocumentLoadResponse)
+@router.put(
+    "/api/v1/sessions/{session_id}/document",
+    tags=[Tag.EXECUTE],
+    response_model=DocumentLoadResponse,
+)
 async def load_document(
     request: DocumentLoadRequest,
     session: EditingSession,
@@ -467,6 +478,7 @@ async def load_document(
 
 @router.get(
     "/api/v1/sessions/{session_id}/last_report",
+    tags=[Tag.INSPECT],
     response_model=LastReportResponse,
     response_model_exclude_unset=True,
     response_class=JSON_DUMPS,
@@ -498,6 +510,7 @@ async def get_last_report(session: LeasedSession):
 
 @router.post(
     "/api/v1/sessions/{session_id}/enter_theory/{theory_name}",
+    tags=[Tag.EXECUTE],
     response_model=EnterTheoryResponse,
     response_model_exclude_unset=True,
     response_class=JSON_DUMPS,
@@ -572,7 +585,7 @@ async def enter_theory(
     return {**answer, "note": note} if note else answer
 
 
-@router.post("/api/v1/sessions/bigstep", response_model=CommandResponse)
+@router.post("/api/v1/sessions/bigstep", tags=[Tag.BIG_STEP], response_model=CommandResponse)
 async def execute_big_step(request: BigStepTheoryRequest, session_manager: SessionManagerDep):
     result = await session_manager.verify_big_step_build(
         theory_name=request.theory_name,
@@ -612,7 +625,9 @@ async def execute_big_step(request: BigStepTheoryRequest, session_manager: Sessi
     )
 
 
-@router.post("/api/v1/parse_theory_header", response_model=ParseTheoryHeaderResponse)
+@router.post(
+    "/api/v1/parse_theory_header", tags=[Tag.OPERATIONS], response_model=ParseTheoryHeaderResponse
+)
 async def parse_theory_header_endpoint(request: ParseTheoryHeaderRequest, http: Request):
     """Stateless theory-header read (no session, no lease): Isabelle's own `Thy_Header`, in
     the gateway. Text before `theory` (a leading `(* TASK: ... *)` comment) is skipped, as

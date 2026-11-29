@@ -20,8 +20,9 @@ from ..schemas.answer_fields import (
     failures,
 )
 from ..schemas.checkpoint_models import CheckpointRestoreResponse, RollbackResponse, StateCheckpoint
+from ..tags import Tag
 
-router = APIRouter(tags=["checkpoints"])
+router = APIRouter(tags=[Tag.CONTROL])
 logger = get_logger(__name__)
 
 

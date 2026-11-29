@@ -14,8 +14,9 @@ from ..answers import JSON_DUMPS, failure_response
 from ..deps import SessionManagerDep
 from ..schemas.answer_fields import failures
 from ..schemas.health_models import HealthSummaryResponse, LivenessResponse, ReadinessResponse
+from ..tags import Tag
 
-router = APIRouter(tags=["health"])
+router = APIRouter(tags=[Tag.OPERATIONS])
 logger = get_logger(__name__)
 
 

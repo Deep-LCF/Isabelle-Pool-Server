@@ -46,8 +46,9 @@ from ..schemas.heap_models import (
     HeapTheoryFile,
 )
 from ..serializers import heap_entry_response
+from ..tags import Tag
 
-router = APIRouter(tags=["heaps"])
+router = APIRouter(tags=[Tag.HEAP_IMAGES])
 logger = get_logger(__name__)
 
 

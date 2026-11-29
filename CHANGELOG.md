@@ -8,6 +8,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The versi
 
 ## [Unreleased]
 
+### Added
+
+- The API document lists the fill job's words. A row, a split row's leaf, a Sledgehammer step,
+  the final check and a lemma verdict of `GET`, `POST` and `DELETE /api/v1/sessions/{id}/fill_sorries`
+  have their own schemas, and each word field gives its values: the job's `status`, `stopped_by`,
+  a row's or leaf's `outcome`, `stage` and `cut_by`, a step's `outcome`, the final check's
+  `status` and `cause`, a lemma's `verdict` and `cause`. The answers are unchanged.
+
+### Changed
+
+- The OpenAPI tags now group the operations by what a caller does: nine tags (Session pool;
+  Execute, Control, Inspect, Position queries, Automation; Big-step; Heap images; Operations),
+  in five categories (Session pool, Small-step, Big-step, Heap images, Operations), which the
+  document gives as Redoc's `x-tagGroups`. The tags were the code's module names (`sessions`,
+  `execution`, …). A client generated from the spec renames its classes; paths and answers are
+  unchanged.
+
 ## [2.0.0] - 2026-11-29
 
 This release reworks how the server answers its callers, guards its host and manages memory, and

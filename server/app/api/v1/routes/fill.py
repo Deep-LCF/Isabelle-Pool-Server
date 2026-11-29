@@ -48,8 +48,9 @@ from ..schemas.fill_models import (
     FillStartResponse,
     FillStatusResponse,
 )
+from ..tags import Tag
 
-router = APIRouter(tags=["fill"])
+router = APIRouter(tags=[Tag.AUTOMATION])
 logger = get_logger(__name__)
 
 # Sessions whose fill POST is loading its text. The job is registered only after the load,

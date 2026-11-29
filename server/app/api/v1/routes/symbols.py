@@ -8,8 +8,9 @@ from server.app.smallstep.unicode_normaliser import symbol_table
 
 from ..answers import JSON_DUMPS
 from ..schemas.symbol_models import SymbolsResponse
+from ..tags import Tag
 
-router = APIRouter(tags=["symbols"])
+router = APIRouter(tags=[Tag.OPERATIONS])
 
 
 @router.get("/api/v1/symbols", response_model=SymbolsResponse, response_class=JSON_DUMPS)

@@ -30,12 +30,17 @@ from ..schemas.positional_models import (
     HoverResponse,
 )
 from ..serializers import parse_command_range, parse_located_command, to_ascii
+from ..tags import Tag
 
-router = APIRouter(tags=["positional"])
+router = APIRouter()
 logger = get_logger(__name__)
 
 
-@router.get("/api/v1/sessions/{session_id}/command_at_line", response_model=CommandAtLineResponse)
+@router.get(
+    "/api/v1/sessions/{session_id}/command_at_line",
+    tags=[Tag.POSITION_QUERIES],
+    response_model=CommandAtLineResponse,
+)
 async def command_at_line(
     session: LeasedSession, session_manager: SessionManagerDep, line: int = Query(..., ge=1)
 ):
@@ -56,7 +61,9 @@ async def command_at_line(
     )
 
 
-@router.get("/api/v1/sessions/{session_id}/goals", response_model=GoalsResponse)
+@router.get(
+    "/api/v1/sessions/{session_id}/goals", tags=[Tag.POSITION_QUERIES], response_model=GoalsResponse
+)
 async def goals_at_line(
     session: LeasedSession, session_manager: SessionManagerDep, line: int = Query(..., ge=1)
 ):
@@ -78,7 +85,9 @@ async def goals_at_line(
     )
 
 
-@router.get("/api/v1/sessions/{session_id}/hover", response_model=HoverResponse)
+@router.get(
+    "/api/v1/sessions/{session_id}/hover", tags=[Tag.POSITION_QUERIES], response_model=HoverResponse
+)
 async def hover_at(
     session: LeasedSession,
     session_manager: SessionManagerDep,
@@ -100,7 +109,11 @@ async def hover_at(
     )
 
 
-@router.get("/api/v1/sessions/{session_id}/definition", response_model=DefinitionResponse)
+@router.get(
+    "/api/v1/sessions/{session_id}/definition",
+    tags=[Tag.POSITION_QUERIES],
+    response_model=DefinitionResponse,
+)
 async def definition_at(
     session: LeasedSession,
     session_manager: SessionManagerDep,
@@ -128,7 +141,11 @@ async def definition_at(
     )
 
 
-@router.post("/api/v1/sessions/{session_id}/sledgehammer_at", response_model=SledgehammerAtResponse)
+@router.post(
+    "/api/v1/sessions/{session_id}/sledgehammer_at",
+    tags=[Tag.AUTOMATION],
+    response_model=SledgehammerAtResponse,
+)
 async def sledgehammer_at(
     request: SledgehammerAtRequest,
     session: LeasedSession,
