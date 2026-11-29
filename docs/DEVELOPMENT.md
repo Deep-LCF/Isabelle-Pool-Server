@@ -165,8 +165,9 @@ zensical serve -f website/zensical.toml             # a local preview on http://
 ```
 The endpoint pages, the API document, the MCP tools and settings and the services' state tables
 are generated from the code and committed: after a change of a route, a model, an MCP tool or a
-word list, run `python -m deploy.website`, or `tests/repo/test_website.py` fails. The repository
-docs the site shows are rendered from their one source at every build and never committed.
+word list, run `python -m deploy.website`, or `tests/repo/test_website.py` fails. The site shows
+the repository docs as summaries, each naming its source; a drift guard keeps their names,
+settings and paths to that source. The version history is rendered from `CHANGELOG.md`.
 `.github/workflows/website.yml` runs the check and the strict build on every push and pull request;
 it deploys only from `main`, and only when the repository variable `PAGES_ENABLED` is `true`.
 
