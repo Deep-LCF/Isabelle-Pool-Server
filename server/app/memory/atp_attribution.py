@@ -5,8 +5,8 @@ The ATP/SMT solvers sledgehammer spawns are descendants of the gateway JVM
 script in its own session), so ``rss_tree(poly)`` never sees them. While a
 step (or an interactive sledgehammer) runs for a session, a sampler walks the
 gateway's descendants, skips the plumbing and the sessions' poly subtrees, and
-attributes the rest to that session; with several steps in flight the children cannot be told apart, so
-the sum goes to each with ``shared_with`` = the other in-flight steps.
+attributes the rest to that session; with several steps in flight the children cannot be told apart,
+so the sum goes to each with ``shared_with`` = the other in-flight steps.
 
 ``AtpAttribution`` is a component of the pool (``SessionManager.atp``); it reads the pool through
 ``memory_host.AtpHost`` at call time.

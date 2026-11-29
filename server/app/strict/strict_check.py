@@ -40,7 +40,8 @@ def check_theory_text(check_name: str, user_theory: str) -> str:
         "begin\n"
         "ML \\<open>\n" + IPS_STRICT_ML.read_text(encoding="utf-8") + "\n\\<close>\n"
         "ML \\<open>\n"
-        f"  val ips_user = \\<^theory>\\<open>{user_theory}\\<close>;  (* looked up by base name *)\n"
+        f"  val ips_user = \\<^theory>\\<open>{user_theory}\\<close>;"
+        "  (* looked up by base name *)\n"
         f'  val _ = Context.theory_long_name ips_user = "{long_name}" orelse\n'
         f'    error ("{MARKER}: the build checked " ^ Context.theory_long_name ips_user ^\n'
         '      ", not the submitted theory");\n'

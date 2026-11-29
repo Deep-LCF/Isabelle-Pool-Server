@@ -17,8 +17,8 @@
 
   - ``proved``: no oracle in its record, and no ``sorry`` left in its text;
   - ``rests_on_sorry``: ``skip_proof`` in its record (``rests_on``: the sorried theorems the walk
-    names), or a ``sorry`` (or its alias ``\\<proof>``) left in its text (``sorry_lines``), even when
-    the record is clean: an
+    names), or a ``sorry`` (or its alias ``\\<proof>``) left in its text (``sorry_lines``), even
+    when the record is clean: an
     Isabelle build rejects it (``Pure/Isar/method.ML:155-158``);
   - ``cannot_be_read``: no record to read, and ``cause`` says why:
     ``failed_proof`` (a proof in it failed: its record cannot be read, as ``thm_oracles`` says
@@ -40,8 +40,8 @@ from server.app.strict import strict_steps
 GOAL_KIND = "thy_goal_stmt"  # Isabelle's keyword kind of a theory-level goal statement
 THEORY_KIND = "thy_"  # Isabelle's theory-level keyword kinds all begin so (Keyword.theory)
 # Isabelle's skip-proof commands: `sorry` and its alias `\<proof>` (Pure.thy), as the report names
-# them; the same list as IPS_Strict.ML's `cheat_commands` (tests/sorry_check/test_fill_checks.py holds them
-# equal). A `sorry` left in a statement's text is any of them
+# them; the same list as IPS_Strict.ML's `cheat_commands` (tests/sorry_check/test_fill_checks.py
+# holds them equal). A `sorry` left in a statement's text is any of them
 SKIP_PROOF_COMMANDS = frozenset({"sorry", "\\<proof>"})
 SORRY_ORACLE = strict_steps.SORRY_ORACLE
 
@@ -153,7 +153,8 @@ def command_error(c: Dict[str, Any]) -> str:
         said[0].splitlines()[0]
         if said
         else (
-            f"its command {c.get('kind')} at line {c.get('line')} is {c.get('status') or 'not reported'}"
+            f"its command {c.get('kind')} at line {c.get('line')} is "
+            f"{c.get('status') or 'not reported'}"
         )
     )
 

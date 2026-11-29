@@ -92,6 +92,7 @@ class SessionAcquireResponse(BaseModel):
         description="True if an existing session was returned, False if a new one was created."
     )
     lease_id: str = Field(
-        description="Exclusive lease identifier. Pass to /release to return the session to the pool."
+        description="Exclusive lease identifier. Pass to /release to return the session to the "
+        "pool."
     )
     task_group: str | None = None

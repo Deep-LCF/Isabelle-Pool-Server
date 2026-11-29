@@ -45,28 +45,33 @@ class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
         default=5,
         ge=0,
         le=Timeouts.FILL_TRY0_MAX_S,
-        description="try0 (simp/auto/blast/linarith/...) budget per method before sledgehammer; 0 = off.",
+        description="try0 (simp/auto/blast/linarith/...) budget per method before sledgehammer; "
+        "0 = off.",
     )
     nitpick_s: int = Field(
         default=10,
         ge=0,
         le=Timeouts.FILL_NITPICK_MAX_S,
-        description="nitpick budget on a sorry try0 could not close; a genuine counterexample marks it `false`; 0 = off.",
+        description="nitpick budget on a sorry try0 could not close; a genuine counterexample "
+        "marks it `false`; 0 = off.",
     )
     isar: bool = Field(
         default=True,
-        description="Retry once with isar_proofs=true when a prover found a proof the one-liner could not reconstruct.",
+        description="Retry once with isar_proofs=true when a prover found a proof the one-liner "
+        "could not reconstruct.",
     )
     split: bool = Field(
         default=True,
-        description="Split a failed sorry whose conclusion is a conjunction/universal/implication/iff/bounded-universal "
+        description="Split a failed sorry whose conclusion is a "
+        "conjunction/universal/implication/iff/bounded-universal "
         "into `intro` leaves and attack them in a second pass.",
     )
     parallel: int = Field(
         default=1,
         ge=1,
         le=8,
-        description="Sessions working the sorries concurrently (siblings with the same imports; bounded by the sledgehammer slots).",
+        description="Sessions working the sorries concurrently (siblings with the same imports; "
+        "bounded by the sledgehammer slots).",
     )
 
     @field_validator("text")

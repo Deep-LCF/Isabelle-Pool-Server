@@ -67,7 +67,8 @@ async def _resolve_heap_for_session(
 
 
 async def _session_inputs(request, heap_pool):
-    """Shared create/acquire preamble → (theories, field, task_group, session_dirs, dependency_extra)."""
+    """Shared create/acquire preamble → (theories, field, task_group, session_dirs,
+    dependency_extra)."""
     theories = request.theories if request.theories else None
     field = _normalise_field(request.field)
     task_group = request.task_group or Heap.DEFAULT_TASK_GROUP

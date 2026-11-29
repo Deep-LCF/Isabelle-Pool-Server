@@ -470,7 +470,8 @@ class BuildVerifier:
                     normalised = normalise_for_isabelle(normalised)
                     if normalised != theory_text:
                         logger.info(
-                            "unicode_normaliser: symbols were normalised (input=%d output=%d chars)",
+                            "unicode_normaliser: symbols were normalised "
+                            "(input=%d output=%d chars)",
                             len(theory_text),
                             len(normalised),
                         )

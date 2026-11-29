@@ -109,7 +109,9 @@ WAITS: Dict[str, str] = {
     "save_state": "Timeouts.CHECKPOINT_SAVE (a checkpoint)",
     "restore_state": "Timeouts.CHECKPOINT_RESTORE (a checkpoint)",
     "command_default": "Timeouts.COMMAND_DEFAULT (a request with no timeout; clamped to the cap)",
-    "memory_read": "none: a read in the JVM (Heap_Watch), off the worker, bounded as the phase read",
+    "memory_read": (
+        "none: a read in the JVM (Heap_Watch), off the worker, bounded as the phase read"
+    ),
     "sledgehammer": "budgets.py (timeout_s <= 300, under the request cap)",
     "fill": "budgets.py, session_memory.py (under the request cap)",
     "subgoals": "Repl.SUBGOALS_TIMEOUT_S (GET probe; the JVM budget bounds it)",
@@ -305,7 +307,8 @@ def effective_read_timeout_s() -> float:
     return configured
 
 
-#: A phrase of Scala's ``Document_Utils.OUTDATED_SNAPSHOT`` (tests/gateway/test_backend_waits.py ties them).
+#: A phrase of Scala's ``Document_Utils.OUTDATED_SNAPSHOT`` (tests/gateway/test_backend_waits.py
+#: ties them).
 OUTDATED_MARKER = "snapshot stayed outdated"
 OUTDATED_TEXT = (
     "the document is still being updated, so nothing was read; retry (the answer "

@@ -44,7 +44,8 @@ class FillQueries:
         ``isar``: ask for a structured Isar proof (``isar_proofs = true``). Every fact that
         rests on sorry is left out of sledgehammer's facts (``del:``)."""
         logger.info(
-            "running sledgehammer_at_command index=%s subgoal=%s timeout_s=%s max_proofs=%s isar=%s",
+            "running sledgehammer_at_command index=%s subgoal=%s timeout_s=%s max_proofs=%s "
+            "isar=%s",
             index,
             subgoal,
             timeout_s,

@@ -112,10 +112,10 @@ def plan_of(job: Any) -> Plan:
 def span_of(
     job: Any, row: Any, starts: Dict[int, Tuple[int, bool]], lines: List[str]
 ) -> Optional[Span]:
-    """Where ``row``'s proof stands in the loaded text (``starts``: ``fill_patch.replacement_lines``):
-    a target's from its ``sorry``'s place to the end of its replacement (the line's own text before
-    it is not the proof's; a place an earlier replacement on the same line moved is read as the
-    whole line); a split leaf's, the lines of its ``subgoal``."""
+    """Where ``row``'s proof stands in the loaded text (``starts``:
+    ``fill_patch.replacement_lines``): a target's from its ``sorry``'s place to the end of its
+    replacement (the line's own text before it is not the proof's; a place an earlier replacement on
+    the same line moved is read as the whole line); a split leaf's, the lines of its ``subgoal``."""
     split = fill_splits.split_of(job, row)
     if split is not None:
         start = starts.get(split.target.index)

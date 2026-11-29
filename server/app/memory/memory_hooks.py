@@ -19,16 +19,17 @@ reads the count first and counts only a prover the kernel does not record as dyi
 
 A prover found dead is judged once (``ended``): its records are read and kept on the session
 (``prover_records``, the first read wins), the judge (``prover_judge``) gives the answer, kept
-beside the record for the discard to reuse, the session is discarded, and the answer is raised: ``ProverDiedOfMemory`` (503) or ``ProverEnded``
-(404, or the 200 a report route builds from it). The gateway is asked first: when its JVM process
-has exited, every session on it ended with it, and the record is the gateway's end
-(``gateway_ended``), not the prover's own. A Py4J network error on a living gateway leaves the
-session's state unknown: it is discarded at once and the call answers ``session_poisoned``. A
-reset whose new prover did not start (``ResetStartFailed``: the reset stopped the old prover and
-the JVM failed to start the new one) is that prover's death: its record is Isabelle's line and the
-OOM-kill count against the last sighting, read with no wire call (the wire still names the old
-prover), and the one judge answers it. A call whose session the server had already ended (the gateway's replacement, or a discard by
-another path) answers that end, on every branch (``ended``).
+beside the record for the discard to reuse, the session is discarded, and the answer is raised:
+``ProverDiedOfMemory`` (503) or ``ProverEnded`` (404, or the 200 a report route builds from it). The
+gateway is asked first: when its JVM process has exited, every session on it ended with it, and the
+record is the gateway's end (``gateway_ended``), not the prover's own. A Py4J network error on a
+living gateway leaves the session's state unknown: it is discarded at once and the call answers
+``session_poisoned``. A reset whose new prover did not start (``ResetStartFailed``: the reset
+stopped the old prover and the JVM failed to start the new one) is that prover's death: its record
+is Isabelle's line and the OOM-kill count against the last sighting, read with no wire call (the
+wire still names the old prover), and the one judge answers it. A call whose session the server had
+already ended (the gateway's replacement, or a discard by another path) answers that end, on every
+branch (``ended``).
 
 The routes that only read the prover (the proof state, the facts, the positional reads, the
 diagnostic, ``sledgehammer_at``, the checkpoints) use the same checks with no heap read and no JVM

@@ -10,9 +10,9 @@
   ``build_killed``: no session, so the fields are said of the build). No line claims memory for a
   kill by signal 9 that the kernel's OOM-kill count does not show.
 - ``admission_lines``: ``GET /api/v1/memory``'s ``admission`` (would the server admit a new
-  session per field, or a build, on its reading now, and why not). ``admission`` is about a new session or
-  a build only; a call on a session the caller holds is never refused for memory, except a
-  Sledgehammer call, which starts no solver while memory is critical (503 ``memory_pressure``),
+  session per field, or a build, on its reading now, and why not). ``admission`` is about a new
+  session or a build only; a call on a session the caller holds is never refused for memory, except
+  a Sledgehammer call, which starts no solver while memory is critical (503 ``memory_pressure``),
   and no fact promises that the call's text fits in memory.
 
 - ``timeout_line``: a timed-out answer (``retry: larger_timeout``) carries the memory tier when

@@ -61,8 +61,8 @@ of the pool may change); the drop runs at the next safe point: a loop callback, 
 Idle release: a connection with no tool call for ``idle_s``
 seconds (``ISABELLE_MCP_IDLE_RELEASE_S`` / ``ISABELLE_MCP_LSP_IDLE_RELEASE_S``; default 0, off,
 until a soft release with resume replaces it) is released through the
-same path as ``on_end``, by a timer task of the MCP process itself (``Connections._tick``, started by the
-first call; no FastMCP attribute). The tool guard counts the calls in flight (``begin`` /
+same path as ``on_end``, by a timer task of the MCP process itself (``Connections._tick``, started
+by the first call; no FastMCP attribute). The tool guard counts the calls in flight (``begin`` /
 ``end``), so a connection is idle only while none runs. Its handle stays: the next call it makes
 gets the notice (``end`` returns it) that its sessions were released and that the call started
 fresh.

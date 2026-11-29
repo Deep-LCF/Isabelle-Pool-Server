@@ -233,7 +233,10 @@ def judge(record: Record, trigger: Trigger, facts: Facts) -> Verdict:
             signal_9,
         )
     how = f"{hedged_kill('the prover', record)} ({_how(record)})" if killed else _how(record)
-    why = f"its prover process died (error_kind {ERROR_KIND_PROVER_DIED}; {how}), so the server discarded it"
+    why = (
+        f"its prover process died (error_kind {ERROR_KIND_PROVER_DIED}; {how}), "
+        "so the server discarded it"
+    )
     when = "prover process died" if trigger.ran else f"{trigger.what} did not run: {BEFORE}"
     detail = f"{when} ({how}); the session has been discarded, open a new one"
     return Verdict(

@@ -378,7 +378,8 @@ class ChunkVerifyResponse(BaseModel):
     error_kind: str | None = Field(
         default=None,
         description="'prover_died' when the session's ML process is gone (session "
-        "discarded; a memory error answers 503 memory_pressure instead), 'probe_failed' when a post-report probe failed and the chunk was "
+        "discarded; a memory error answers 503 memory_pressure instead), 'probe_failed' when a "
+        "post-report probe failed and the chunk was "
         "rolled back (retry it), 'session_poisoned' when that rollback failed too (state "
         "unknown; session discarded), None for ordinary proof errors / success.",
     )
@@ -431,7 +432,8 @@ class ParseTheoryHeaderResponse(BaseModel):
     )
     suggested_field: Optional[str] = Field(
         description="The session image the imports name, by Isabelle's session graph: the "
-        "named session that requires every other named one (its imports in the graph, imports_requirements), else the first "
+        "named session that requires every other named one (its imports in the graph, "
+        "imports_requirements), else the first "
         "named; a session-qualified import (HOL-Library.Multiset) names its session, a path "
         "import none; null when none is named. A session started on it builds the image if "
         "the server lacks it."

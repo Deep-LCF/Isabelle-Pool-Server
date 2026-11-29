@@ -118,7 +118,8 @@ def _failure_lines(report: Dict[str, Any]) -> List[str]:
         lines.append(DISCARDED_LINE)
     for row in report.get("failed_proofs") or []:
         lines.append(
-            f"  FAILED PROOF: fact `{row.get('fact')}` rests on a proof that failed ({row.get('error')})"
+            f"  FAILED PROOF: fact `{row.get('fact')}` rests on a proof that failed "
+            f"({row.get('error')})"
         )
     for row in report.get("oracles") or []:
         lines.append(
@@ -504,10 +505,13 @@ def prove_theorem(theorem: str, imports: str = "Main") -> str:
         f"- rollback() — undo the most recent edit\n"
         f"- close_theory() — release the proof session\n"
         f"- verify_batch(items=[...]) — verify multiple independent proof chunks in parallel\n"
-        f"- list_my_sessions() / memory_status() — what you hold on the prover server and its memory\n"
+        f"- list_my_sessions() / memory_status() — "
+        f"what you hold on the prover server and its memory\n"
         f"\n"
-        f"MEMORY: if a result reports error=memory_pressure or carries a memory_reminder, follow its\n"
-        f"advice (close_theory() frees your session; if it says the memory is held by others, stop\n"
+        f"MEMORY: if a result reports error=memory_pressure or carries a memory_reminder, "
+        f"follow its\n"
+        f"advice (close_theory() frees your session; "
+        f"if it says the memory is held by others, stop\n"
         f"and tell the user). Nothing repeats a call for you: with retry=unknown you decide.\n"
         f"PROVED WHEN: verify_chunk reports success=True, proof_open=False, used_sorry=False.\n"
         f"Reply DONE when the theorem is proved.\n"

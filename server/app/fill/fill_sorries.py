@@ -366,7 +366,8 @@ class FillJobs:
         by = job.stopped_by or StoppedBy.CANCEL
         if final and (by is StoppedBy.CANCEL or job.helper_lost):  # a DELETE: the final check
             await fill_final.run(self, job, sess)  # of patched_text, as the job's own end runs it
-        else:  # the server's stop, a release, a close, the reap: no load now (fill_final's docstring)
+        else:
+            # the server's stop, a release, a close, the reap: no load now (fill_final's docstring)
             fill_final.skip(
                 job,
                 (f"the job stopped ({job.error})" if job.error else fill_ends.STOP_REASONS[by]),

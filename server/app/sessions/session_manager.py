@@ -101,8 +101,8 @@ class SessionManager:
         # the ended sessions' records (note_ended), the oldest forgotten past ENDED_KEEP
         self._ended: "OrderedDict[uuid.UUID, Tuple[Any, ...]]" = OrderedDict()
 
-        # Container-aware memory management. Gated by ENABLE_MEMORY_MANAGEMENT; the monitor itself is cheap
-        # and always constructed so reporting works even when gating is off.
+        # Container-aware memory management. Gated by ENABLE_MEMORY_MANAGEMENT; the monitor itself
+        # is cheap and always constructed so reporting works even when gating is off.
         self.memory_management_enabled: bool = Server.ENABLE_MEMORY_MANAGEMENT
         self.memory: MemoryMonitor = MemoryMonitor()
         # the admission, the relief, the memory facts and the sweep's death scan
@@ -763,7 +763,8 @@ class SessionManager:
         reuse_dirty: bool = True,
         dependency_extra: Optional[str] = None,
     ) -> Optional[_Isabelle_Session]:
-        """Find a matching session and atomically attach the lease while holding the manager lock."""
+        """Find a matching session and atomically attach the lease while holding the manager
+        lock."""
         target_key = self.build_dependency_key(theories, field, extra=dependency_extra)
         for sid, session in reversed(self._lru.items()):
             if session.status != SessionStatus.ACTIVE or getattr(session, "poisoned", False):
@@ -782,7 +783,8 @@ class SessionManager:
             oom_ranking.rank_session(session)  # leased: 500
             self._lru.move_to_end(sid, last=True)
             logger.info(
-                "found existing session and leased it atomically session_id=%s dependency_key=%s lease_id=%s",
+                "found existing session and leased it atomically session_id=%s "
+                "dependency_key=%s lease_id=%s",
                 sid,
                 target_key[:12],
                 lease_id,

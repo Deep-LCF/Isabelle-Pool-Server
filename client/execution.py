@@ -350,20 +350,20 @@ class ExecutionMixin(ClientBase):
         no oracle of the proof's theorem: the row is proved, as
         Isabelle accepts the step. When the job ends by itself, by a DELETE, or with only a
         helper session lost, ``patched_text`` is loaded once in the job's own session (no load
-        starts past ``max_total_s``, or once the job's prover died of memory): each row says ``confirmed`` (true: the
-        load accepted its proof where it stands; false: Isabelle rejected it there, so it left
-        ``patched_text``, with Isabelle's error in ``reason``, and the text was loaded again;
-        null: no load covered it), and the body's ``final_check`` says whether the load ran,
-        why not, and whether the session's document now holds ``patched_text``. The load that
-        accepts every kept proof also reads Isabelle's record of each lemma of ``patched_text``:
-        ``lemmas: [{name, line, verdict, cause, rests_on, sorry_lines, oracles, error}]``, one per
-        theory-level goal statement, ``name`` as Isabelle's statement grammar reads it;
-        ``verdict`` is ``proved`` (no ``skip_proof`` in its record, no ``sorry`` left in its text;
-        another oracle such as ``eval`` named in ``oracles``), ``rests_on_sorry`` (``skip_proof``
-        in its record, ``rests_on`` naming the sorried theorems the walk names, or a ``sorry`` or
-        ``\<proof>`` left in its text, ``sorry_lines``, which an Isabelle build rejects even when
-        the record is clean; this is where an ``obtain … sorry`` fact or a case premise of a
-        sorried rule shows), or ``cannot_be_read`` with its ``cause``: ``failed_proof`` (a failed
+        starts past ``max_total_s``, or once the job's prover died of memory): each row says
+        ``confirmed`` (true: the load accepted its proof where it stands; false: Isabelle rejected
+        it there, so it left ``patched_text``, with Isabelle's error in ``reason``, and the text was
+        loaded again; null: no load covered it), and the body's ``final_check`` says whether the
+        load ran, why not, and whether the session's document now holds ``patched_text``. The load
+        that accepts every kept proof also reads Isabelle's record of each lemma of
+        ``patched_text``: ``lemmas: [{name, line, verdict, cause, rests_on, sorry_lines, oracles,
+        error}]``, one per theory-level goal statement, ``name`` as Isabelle's statement grammar
+        reads it; ``verdict`` is ``proved`` (no ``skip_proof`` in its record, no ``sorry`` left in
+        its text; another oracle such as ``eval`` named in ``oracles``), ``rests_on_sorry``
+        (``skip_proof`` in its record, ``rests_on`` naming the sorried theorems the walk names, or a
+        ``sorry`` or ``\<proof>`` left in its text, ``sorry_lines``, which an Isabelle build rejects
+        even when the record is clean; this is where an ``obtain … sorry`` fact or a case premise of
+        a sorried rule shows), or ``cannot_be_read`` with its ``cause``: ``failed_proof`` (a failed
         proof or command, Isabelle's ``error``; ``oops``), ``unnamed`` (name it to have it read)
         or ``read_failed`` (the record could not be read). ``lemmas`` is null when no load
         ran (``final_check.cause`` says why), also in a 404's ``fill_job``. Known limits:
@@ -406,13 +406,13 @@ class ExecutionMixin(ClientBase):
         them, never the ``error`` or ``reason`` texts): ``stopped_by`` (also in a 404's
         ``fill_job``), null when the job ended by itself, else ``memory_error``, ``cancel``,
         ``release``, ``close``, ``reap`` or ``session_lost``; ``final_check.cause``, null when the
-        load confirmed or was not needed, else ``max_total_s``, ``memory_error``, ``release``, ``close``, ``reap``,
-        ``session_lost``, ``job_error``, ``load_failed``, ``second_check`` or ``late_proof`` (a proof
-        that landed after the final load: the lemma verdicts were for the text that load read).
-        A job a memory error stopped carries ``memory_scope`` (``prover_cap``, ``container``, or
-        ``gateway`` after its gateway's memory end); ``split_end`` is null, or why the split pass
-        ended early (``cause``, ``reason``, a timed-out reload's ``memory_state``, ``heap_mb``,
-        ``probe_age_s``, ``memory_record``)."""
+        load confirmed or was not needed, else ``max_total_s``, ``memory_error``, ``release``,
+        ``close``, ``reap``, ``session_lost``, ``job_error``, ``load_failed``, ``second_check`` or
+        ``late_proof`` (a proof that landed after the final load: the lemma verdicts were for the
+        text that load read). A job a memory error stopped carries ``memory_scope`` (``prover_cap``,
+        ``container``, or ``gateway`` after its gateway's memory end); ``split_end`` is null, or why
+        the split pass ended early (``cause``, ``reason``, a timed-out reload's ``memory_state``,
+        ``heap_mb``, ``probe_age_s``, ``memory_record``)."""
         return await self._get_json(f"{BASE_URL}/{session_id}/fill_sorries", lease_id=lease_id)
 
     async def fill_cancel(self, session_id: str, *, lease_id: str | None = None) -> dict[str, Any]:

@@ -5,9 +5,9 @@ never from the words of ``error`` or ``reason``; so is, per row and leaf, whethe
 what cut its work (``tried``, ``cut_by``).
 
 A row is proved or not by its own step check (``outcome``; ``rests_on`` names the sorried
-theorems its proof used), and ``confirmed`` says whether the final load of patched_text accepted it (false:
-rejected and dropped from patched_text). No row waits on another row. Each lemma of patched_text
-has Isabelle's verdict after that load (``lemmas``: ``proved``, ``rests_on_sorry`` with
+theorems its proof used), and ``confirmed`` says whether the final load of patched_text accepted it
+(false: rejected and dropped from patched_text). No row waits on another row. Each lemma of
+patched_text has Isabelle's verdict after that load (``lemmas``: ``proved``, ``rests_on_sorry`` with
 ``rests_on`` and ``sorry_lines``, ``cannot_be_read`` with Isabelle's ``error``), or ``lemmas:
 null`` when no final load ran (``final_check.cause`` says why)."""
 
@@ -430,7 +430,8 @@ def _sorry_advice(
             r["line"] for r in blocked if set(map(str, r.get("rests_on") or [])) & set(unknown)
         ]
         out.append(
-            f"A proof was found for line(s) {_lines(lines)}, but it rests on {', '.join(unknown)}, which "
+            f"A proof was found for line(s) {_lines(lines)}, but it rests on "
+            f"{', '.join(unknown)}, which "
             "held sorry in the submitted text (each row is checked against it), so it was not "
             "used. If this job proved them (their rows here, and patched_text), write "
             f"patched_text to the file, then {again} Otherwise prove or fix them first (a false "
@@ -573,7 +574,8 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
         advice.append(
             "nitpick found a counterexample at line(s) "
             f"{[r['line'] for r in false_rows]}: those statements are FALSE as written -- "
-            "fix the statement (missing hypothesis, wrong bound, wrong quantifier), do not try to prove it."
+            "fix the statement (missing hypothesis, wrong bound, wrong quantifier), do not try "
+            "to prove it."
         )
     if continuing and is_stopping(body):  # ending: no "keeps running", no ETA
         advice += _stopping_advice(body, out["results"])

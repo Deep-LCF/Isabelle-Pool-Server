@@ -77,7 +77,8 @@ async def build_heap(
                 "heap_busy",
                 (
                     f"the memory admission check (is there room for another build?) did not finish "
-                    f"within {Heap.ADMISSION_WAIT_S:g} s; nothing was built. Whether a retry helps is "
+                    f"within {Heap.ADMISSION_WAIT_S:g} s; nothing was built. "
+                    "Whether a retry helps is "
                     "unknown: GET /api/v1/memory shows the server's memory"
                 ),
                 State.UNCHANGED,

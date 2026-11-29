@@ -151,7 +151,8 @@ def status_body(
         "stages": fill_stages.stage_counts(job.results),
         "parallel": job.parallel,
         "final_check": getattr(job, "final_check", None) or fill_final.provisional(job),
-        "lemmas": job.lemmas,  # one verdict per lemma of patched_text, after the final load (fill_lemmas)
+        # one verdict per lemma of patched_text, after the final load (fill_lemmas)
+        "lemmas": job.lemmas,
     }
     if extra:
         body.update(extra)

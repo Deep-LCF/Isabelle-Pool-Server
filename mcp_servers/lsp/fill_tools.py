@@ -162,8 +162,8 @@ async def isabelle_fill_sorries(
     method, default 5), then sledgehammer, then a structured retry when a
     proof did not reconstruct (`isar`), then -- for a conjunction / universal /
     implication / iff goal -- a split into `intro` leaves attacked in a second
-    pass (`split`; rows carry `split: {k, proved}` and the leaves' verdicts, `leaves`). A sorry try0 cannot close
-    is checked with nitpick (`nitpick_s`, default 10): outcome `false` with the
+    pass (`split`; rows carry `split: {k, proved}` and the leaves' verdicts, `leaves`). A sorry try0
+    cannot close is checked with nitpick (`nitpick_s`, default 10): outcome `false` with the
     counterexample means the STATEMENT is wrong, not the proof. Every failed
     row carries `goal`, the subgoal text. `parallel` sessions share the work.
     Every proof found is checked at its place by Isabelle's record of its own closed theorem: one
@@ -185,8 +185,8 @@ async def isabelle_fill_sorries(
     `oracles`. `lemmas` is null when no final load ran: the lemmas were not checked.
     `stopped_by` says why the server stopped the job (null: it ended by itself) and
     `final_check.cause` why the final load did not run or confirm (null when it did): after
-    `memory_error` whether a new job helps is unknown; `max_total_s` is the job's budget. Each row and
-    split leaf says whether the job `tried` it and which of those words cut some of its work
+    `memory_error` whether a new job helps is unknown; `max_total_s` is the job's budget. Each row
+    and split leaf says whether the job `tried` it and which of those words cut some of its work
     (`cut_by`: the row untried, an untried leaf, a skipped isar retry; null when nothing did);
     the advice reads only these fields, never a row's `reason`."""
     binding, _ = await _bound_synced(file_path, ctx)

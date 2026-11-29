@@ -140,7 +140,8 @@ def current_claim() -> Optional[RequestClaim]:
 
 def no_request() -> None:
     """A task that outlives its request (the fill job) runs as no request: its operations are the
-    job's, on its own sessions and helpers, and its end is tied to the lease (release cancels it)."""
+    job's, on its own sessions and helpers, and its end is tied to the lease (release cancels
+    it)."""
     _REQUEST.set(None)
 
 

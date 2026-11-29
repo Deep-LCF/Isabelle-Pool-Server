@@ -129,8 +129,8 @@ class MemoryPolicy:
     # ----- size-aware eviction -----------------------------------------------
     def sample_sessions_rss(self, now: Optional[float] = None) -> Dict[str, int]:
         """Sweep-side attribution: every session's pid (while unknown) and heap figures read
-        from the JVM (``refresh_memory``), then one scan of the process table for every session with a known
-        pid; a pid that vanished means the prover died -> discard_dead."""
+        from the JVM (``refresh_memory``), then one scan of the process table for every session with
+        a known pid; a pid that vanished means the prover died -> discard_dead."""
         now = time.time() if now is None else now
         every = [s for _sid, s in self.host.pool_snapshot()]
         for session in every:
@@ -253,7 +253,8 @@ class MemoryPolicy:
         return MemoryPressure(
             "cannot create session: memory pressure too high "
             f"({snap.pressure_pct:.0f}%, {snap.available_mb:.0f}MB available) "
-            f"after closing the idle sessions it could; nothing was created. Whether a retry helps is "
+            f"after closing the idle sessions it could; nothing was created. "
+            f"Whether a retry helps is "
             f"unknown: the caller decides from these facts (or raises the container memory "
             f"limit / ISABELLE_MEMORY_PRESSURE_THRESHOLD).",
             facts=facts,

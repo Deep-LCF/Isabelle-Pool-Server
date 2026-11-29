@@ -48,8 +48,8 @@ class CheckCause(str, Enum):
     LOAD_FAILED = "load_failed"  # a load that timed out, was refused or failed
     SECOND_CHECK = "second_check"  # the second check still disagreed
     LATE_PROOF = "late_proof"  # a proof landed after the final check fixed its text, which
-    #                                      had no other cause: no load covered it (a late proof never
-    #                                      replaces another cause)
+    #                            had no other cause: no load covered it (a late proof never
+    #                            replaces another cause)
 
 
 #: The rows' reason when an end that stops the job names no text of its own (a release, a

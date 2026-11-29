@@ -202,7 +202,8 @@ class _Isabelle_Session:
         with self._lease_lock:
             if not self._leased or not self._lease_id:
                 raise SessionLeaseError(
-                    f"Session {self.session_id} is not leased (released, or its lease ended): acquire a session",
+                    f"Session {self.session_id} is not leased (released, or its lease ended): "
+                    "acquire a session",
                     retry=Retry.NEW_SESSION,
                 )
             if not lease_id:
@@ -849,7 +850,8 @@ class _Isabelle_Session:
                             subgoals = []
                             subgoal_error = f"{exc.__class__.__name__}: {exc}"
                             logger.warning(
-                                "open_subgoals failed after command execution; command_success=%s error=%s",
+                                "open_subgoals failed after command execution; "
+                                "command_success=%s error=%s",
                                 success,
                                 subgoal_error,
                             )
@@ -866,7 +868,8 @@ class _Isabelle_Session:
                     )
 
                     logger.info(
-                        "small-step command finished success=%s subgoals=%s subgoal_error=%s execution_time=%s",
+                        "small-step command finished success=%s subgoals=%s subgoal_error=%s "
+                        "execution_time=%s",
                         success,
                         len(subgoals),
                         bool(subgoal_error),
@@ -1090,7 +1093,8 @@ class _Isabelle_Session:
                     if checkpoint_id not in self.checkpoints:
                         logger.warning("checkpoint not found checkpoint_id=%s", checkpoint_id)
                         return CheckpointUnknown(
-                            error=f"checkpoint {checkpoint_id} is unknown: never saved here, or dropped by a "
+                            error=f"checkpoint {checkpoint_id} is unknown: never saved here, "
+                            "or dropped by a "
                             "document load or reset since; nothing was restored",
                             execution_time=time.time() - start_time,
                         )
@@ -1102,7 +1106,8 @@ class _Isabelle_Session:
                             "backend rejected checkpoint checkpoint_id=%s", checkpoint_id
                         )
                         return CheckpointUnknown(
-                            error=f"Checkpoint {checkpoint_id} is unknown to the backend (invalidated by a document replace or reset); nothing restored",
+                            error=f"Checkpoint {checkpoint_id} is unknown to the backend "
+                            "(invalidated by a document replace or reset); nothing restored",
                             execution_time=time.time() - start_time,
                         )
                     logger.info("checkpoint restored checkpoint_id=%s", checkpoint_id)

@@ -302,7 +302,8 @@ async def verify_chunk(
     if override == ERROR_KIND_SESSION_POISONED and chunk_error and POISONED_TEXT not in chunk_error:
         chunk_error = f"{chunk_error}; {POISONED_TEXT}"  # the session was discarded
     logger.info(
-        "verify_chunk done success=%s proof_open=%s pending_qed=%s used_sorry=%s timed_out=%s commands=%s stuck_line=%s",
+        "verify_chunk done success=%s proof_open=%s pending_qed=%s used_sorry=%s timed_out=%s "
+        "commands=%s stuck_line=%s",
         success,
         proof_open,
         pending_qed,

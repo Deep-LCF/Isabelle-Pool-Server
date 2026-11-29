@@ -158,7 +158,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.check:
         same = TARGET.exists() and TARGET.read_text(encoding="utf-8") == text
         print(
-            f"{TARGET.name} is {'current' if same else 'out of date: run python -m deploy.env_example'}"
+            f"{TARGET.name} is "
+            f"{'current' if same else 'out of date: run python -m deploy.env_example'}"
         )
         return 0 if same else 1
     TARGET.write_text(text, encoding="utf-8")
