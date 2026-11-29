@@ -429,7 +429,7 @@ class FillNoSorryResponse(BaseModel):
     probe_age_s: Optional[float] = Field(default=None, description=TIMEOUT_PROBE_AGE)
 
 
-class _Cancelled(BaseModel):
+class _Cancelled(BaseModel):  # its status follows cancelled, before the job's other fields
     cancelled: bool = Field(description="A running job was cancelled by this call.")
     status: Optional[Literal["queued", "running", "done", "cancelled", "error", "none"]] = Field(
         default=None,
@@ -440,8 +440,7 @@ class _Cancelled(BaseModel):
 
 class FillCancelResponse(_JobFields, _Cancelled):
     """``DELETE …/fill_sorries``: the job's body after the cancel. pydantic takes the fields of
-    the last base first, so ``cancelled`` and ``status`` come first, as the route builds the
-    answer."""
+    the last base first, so ``cancelled`` comes first, as the route builds the answer."""
 
     state: Optional[str] = Field(
         default=None,
