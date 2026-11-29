@@ -32,8 +32,9 @@ from ..schemas.inspection_models import (
     SubgoalsResponse,
 )
 from ..serializers import preview, to_ascii
+from ..tags import Tag
 
-router = APIRouter(tags=["inspection"])
+router = APIRouter(tags=[Tag.INSPECT])
 logger = get_logger(__name__)
 
 #: the failure answers of a proof-state read

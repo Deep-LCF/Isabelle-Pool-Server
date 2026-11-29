@@ -28,8 +28,9 @@ from server.app.smallstep.unicode_normaliser import ascii_output
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
 from ..schemas.automation_models import SledgehammerRequest, SledgehammerResponse
 from ..serializers import to_ascii
+from ..tags import Tag
 
-router = APIRouter(tags=["automation"])
+router = APIRouter(tags=[Tag.AUTOMATION])
 logger = get_logger(__name__)
 
 

@@ -45,8 +45,9 @@ from ..schemas.session_models import (
     SessionStatsResponse,
 )
 from ..serializers import session_status
+from ..tags import Tag
 
-router = APIRouter(tags=["sessions"])
+router = APIRouter(tags=[Tag.SESSION_POOL])
 logger = get_logger(__name__)
 
 #: the failure answers of a route that resolves a session under its lease

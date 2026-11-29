@@ -18,6 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from server.app.api.v1.answers import exception_answer, failure_response
 from server.app.api.v1.router import router as api_router
+from server.app.api.v1.tags import OPENAPI_TAGS, install_tag_groups
 from server.app.core import metrics
 from server.app.core.config import API, Logging, Server
 from server.app.core.logging import (
@@ -81,7 +82,9 @@ app = FastAPI(
     description="RESTful API for Isabelle theorem proving",
     version=API.VERSION,
     lifespan=lifespan,
+    openapi_tags=OPENAPI_TAGS,
 )
+install_tag_groups(app)  # the categories, as Redoc's x-tagGroups
 
 _STATIC_DIR = Path(__file__).parent / "static"
 
