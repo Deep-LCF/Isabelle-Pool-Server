@@ -7,7 +7,7 @@ import importlib
 import json
 import pkgutil
 from types import SimpleNamespace
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional, get_args, get_origin
 
 import pytest
 from pydantic import BaseModel
@@ -232,14 +232,23 @@ def _models() -> Dict[str, type]:
     return found
 
 
+def _can_fail(field: Any) -> bool:
+    """A ``success`` that can be false: not ``Literal[True]`` (a route whose every failure is a
+    4xx or 5xx answer)."""
+    return not (get_origin(field.annotation) is Literal and get_args(field.annotation) == (True,))
+
+
 def test_cr3_every_answer_that_can_report_a_failure_says_why() -> None:
     """The guard on 2xx answers: a model with ``success`` or ``found`` has ``error``; one with
-    ``success`` (a call that runs or changes something) also has ``state`` and ``retry``."""
+    ``success`` (a call that runs or changes something) also has ``state`` and ``retry``. A
+    ``success`` that is always true reports no failure: its route answers each with a failure
+    answer."""
     for name, model in _models().items():
         fields = model.model_fields
-        if "success" in fields or "found" in fields:
+        can_fail = "success" in fields and _can_fail(fields["success"])
+        if can_fail or "found" in fields:
             assert "error" in fields, name
-        if "success" in fields:
+        if can_fail:
             assert {"state", "retry"} <= set(fields), name
 
 

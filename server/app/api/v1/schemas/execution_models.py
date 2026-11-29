@@ -3,7 +3,7 @@ chunk, a document load, ``enter_theory``, big-step, the theory-header parse), wi
 descriptions their answers share: the walk's fields (``used_sorry``, ``oracles``,
 ``failed_proofs``), the mode, and the fields of a prover found ended."""
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -12,6 +12,7 @@ from server.app.core.validate import validate_session_name, validate_short_theor
 from server.app.strict.input_guards import ml_mode, reject_code_execution
 
 from .answer_fields import (
+    ALWAYS_TRUE,
     ANSWER_NOTE,
     ANSWER_RETRY,
     ANSWER_STATE,
@@ -437,4 +438,29 @@ class ParseTheoryHeaderResponse(BaseModel):
         "named; a session-qualified import (HOL-Library.Multiset) names its session, a path "
         "import none; null when none is named. A session started on it builds the image if "
         "the server lacks it."
+    )
+
+
+class LastReportResponse(BaseModel):
+    """The session's last verify_chunk or document-load report, as it was stored."""
+
+    report: Dict[str, Any] = Field(
+        description="The report (the shape of ChunkVerifyResponse's commands and flags, as the "
+        "backend gave it: commands, success, timed_out, proof_open, pending_qed, used_sorry, "
+        "error, ...)."
+    )
+    execution_time: Optional[float] = Field(default=None, description="Seconds the call took.")
+    timestamp: Optional[float] = Field(default=None, description="When it started (epoch s).")
+
+
+class EnterTheoryResponse(BaseModel):
+    success: Literal[True] = Field(description=ALWAYS_TRUE)
+    message: str
+    imports: Optional[List[str]] = Field(
+        description="The imports of the header the server began the theory with; null when "
+        "the caller's text brings its own header."
+    )
+    note: Optional[str] = Field(
+        default=None,
+        description="Only when the sweep had reset the session's document before this entry.",
     )

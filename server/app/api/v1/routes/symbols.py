@@ -6,10 +6,13 @@ from fastapi import APIRouter
 from server.app.core.config import Server
 from server.app.smallstep.unicode_normaliser import symbol_table
 
+from ..answers import JSON_DUMPS
+from ..schemas.symbol_models import SymbolsResponse
+
 router = APIRouter(tags=["symbols"])
 
 
-@router.get("/api/v1/symbols")
+@router.get("/api/v1/symbols", response_model=SymbolsResponse, response_class=JSON_DUMPS)
 async def symbols():
     """``{symbols: {"\\<le>": "≤", ...}, count, ascii_output}``: the mapping
     from ``$ISABELLE_HOME/etc/symbols`` of the running server (empty, with

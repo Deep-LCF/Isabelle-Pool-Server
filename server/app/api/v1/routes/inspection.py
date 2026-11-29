@@ -13,18 +13,39 @@ from server.app.smallstep.internal_models import SessionExecutionError
 from server.app.smallstep.session_ops import global_facts_wait_s, op_wait_s, read_wait_s, run_op
 from server.app.strict.diagnostic_guard import is_query_operation
 
-from ..answers import failure_response
+from ..answers import JSON_DUMPS, failure_response
 from ..deps import LeasedSession, SessionManagerDep, editing_session
+from ..schemas.answer_fields import (
+    BACKEND_ERROR,
+    LEASE_INVALID,
+    MEMORY_PRESSURE,
+    SESSION_BUSY,
+    SESSION_NOT_FOUND,
+    failures,
+)
 from ..schemas.inspection_models import (
     DiagnosticRequest,
     DiagnosticResponse,
     FactsResponse,
     ProofStateResponse,
+    SourceResponse,
+    SubgoalsResponse,
 )
 from ..serializers import preview, to_ascii
 
 router = APIRouter(tags=["inspection"])
 logger = get_logger(__name__)
+
+#: the failure answers of a proof-state read
+STATE_READ = failures(
+    {
+        403: LEASE_INVALID,
+        404: SESSION_NOT_FOUND,
+        409: SESSION_BUSY,
+        502: BACKEND_ERROR + " Nothing was changed; a retry is safe.",
+        503: MEMORY_PRESSURE,
+    }
+)
 
 
 @router.post("/api/v1/sessions/{session_id}/diagnostic", response_model=DiagnosticResponse)
@@ -84,7 +105,12 @@ def _read_failed(state: SessionExecutionError) -> JSONResponse:
     )
 
 
-@router.get("/api/v1/sessions/{session_id}/state")
+@router.get(
+    "/api/v1/sessions/{session_id}/state",
+    response_model=ProofStateResponse,
+    response_class=JSON_DUMPS,
+    responses=STATE_READ,
+)
 async def get_proof_state(session: LeasedSession, session_manager: SessionManagerDep):
     logger.debug("fetching proof state")
     state = await run_op(
@@ -103,7 +129,12 @@ async def get_proof_state(session: LeasedSession, session_manager: SessionManage
     )
 
 
-@router.get("/api/v1/sessions/{session_id}/subgoals")
+@router.get(
+    "/api/v1/sessions/{session_id}/subgoals",
+    response_model=SubgoalsResponse,
+    response_class=JSON_DUMPS,
+    responses=STATE_READ,
+)
 async def get_subgoals(session: LeasedSession, session_manager: SessionManagerDep):
     state = await run_op(
         session,
@@ -158,7 +189,12 @@ async def get_global_facts(
     return FactsResponse(facts=facts, count=len(facts))
 
 
-@router.get("/api/v1/sessions/{session_id}/source")
+@router.get(
+    "/api/v1/sessions/{session_id}/source",
+    response_model=SourceResponse,
+    response_class=JSON_DUMPS,
+    responses=failures({403: LEASE_INVALID, 404: SESSION_NOT_FOUND, 409: SESSION_BUSY}),
+)
 async def get_source(session: LeasedSession):
     logger.debug("fetching theory source")
     source_result, current_thy = await run_op(

@@ -48,6 +48,7 @@ from server.app.smallstep.session_ops import op_wait_s, run_op
 from server.app.smallstep.theory_parsing import read_header
 from server.app.strict import strict_steps
 
+from ..answers import JSON_DUMPS
 from ..deps import EditingSession, LeasedSession, SessionManagerDep, get_session_manager
 from ..outcomes import (
     KEPT_NOTE,
@@ -65,6 +66,13 @@ from ..outcomes import (
     session_note,
     step_outcome,
 )
+from ..schemas.answer_fields import (
+    FILL_IN_FLIGHT,
+    LEASE_INVALID,
+    MEMORY_PRESSURE,
+    SESSION_NOT_FOUND,
+    failures,
+)
 from ..schemas.execution_models import (
     BigStepTheoryRequest,
     ChunkVerifyRequest,
@@ -76,6 +84,8 @@ from ..schemas.execution_models import (
     DocumentLoadRequest,
     DocumentLoadResponse,
     EnterTheoryRequest,
+    EnterTheoryResponse,
+    LastReportResponse,
     ParseTheoryHeaderRequest,
     ParseTheoryHeaderResponse,
 )
@@ -455,7 +465,19 @@ async def load_document(
     )
 
 
-@router.get("/api/v1/sessions/{session_id}/last_report")
+@router.get(
+    "/api/v1/sessions/{session_id}/last_report",
+    response_model=LastReportResponse,
+    response_model_exclude_unset=True,
+    response_class=JSON_DUMPS,
+    responses=failures(
+        {
+            403: LEASE_INVALID,
+            404: SESSION_NOT_FOUND + " Also no_report: no report since the session started or "
+            "since the last document load.",
+        }
+    ),
+)
 async def get_last_report(session: LeasedSession):
     """The retained report of the session's MOST RECENT verify_chunk call
     (success or failure). 404 until the first verify_chunk. Cleared by
@@ -474,7 +496,23 @@ async def get_last_report(session: LeasedSession):
     return session.last_chunk_report
 
 
-@router.post("/api/v1/sessions/{session_id}/enter_theory/{theory_name}")
+@router.post(
+    "/api/v1/sessions/{session_id}/enter_theory/{theory_name}",
+    response_model=EnterTheoryResponse,
+    response_model_exclude_unset=True,
+    response_class=JSON_DUMPS,
+    responses=failures(
+        {
+            403: LEASE_INVALID,
+            404: SESSION_NOT_FOUND,
+            409: FILL_IN_FLIGHT + " Also imports_not_covered (the imports are not in the "
+            "session's context, fixed when it was acquired) and theory_already_begun (the theory "
+            "holds other text; nothing was inserted).",
+            503: MEMORY_PRESSURE,
+            504: "header_timed_out: the header's imports did not load within the timeout.",
+        }
+    ),
+)
 async def enter_theory(
     theory_name: str,
     session: EditingSession,
