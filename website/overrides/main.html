@@ -1,0 +1,12 @@
+{#-
+  The theme's main template, with Mermaid pinned: the theme loads Mermaid from a CDN by its major
+  version when a page has a diagram and no `mermaid` is defined, so the page defines it first,
+  from one exact version checked by its subresource integrity hash (website/README.md).
+-#}
+{% extends "base.html" %}
+{% block libs %}
+  {{ super() }}
+  {% if page and page.content and 'class="mermaid"' in page.content %}
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@12.3.0/dist/mermaid.min.js" integrity="sha384-HHW54r639fK42Ip0coGF3mz8oSiGn0eEoWNTLs75X7H63pLSDBa0Tqs0RwGmLlXE" crossorigin="anonymous"></script>
+  {% endif %}
+{% endblock %}

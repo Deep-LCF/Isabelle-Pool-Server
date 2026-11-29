@@ -1,0 +1,6 @@
+# Written by every build (website/README.md): Zensical's cache and the site, and the version
+# history that `python -m deploy.website` renders from CHANGELOG.md (deploy/website.py, RENDERED;
+# tests/repo/test_website.py checks this list against it).
+/.cache/
+/site/
+/docs/changelog.md

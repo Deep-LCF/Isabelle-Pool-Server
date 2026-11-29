@@ -152,6 +152,25 @@ python -m deploy.lock --check     # what tests/repo/test_lock.py runs: uv's own 
 The version has one source, `pyproject.toml`'s `[project] version`; a release's steps, the
 owner's, are in [CLAUDE.md](../CLAUDE.md), "Releases".
 
+## The website
+
+The website's sources are in `website/` (Zensical, pinned in the `dev` extra; the layout, the
+one-source rule for the docs it shows and the diagram convention: `website/README.md`). From the
+repository root, in the dev install:
+```bash
+python -m deploy.website                            # the generated pages and the rendered docs
+python -m deploy.website --check                    # exit 1 when a committed generated page is stale
+zensical build --strict -f website/zensical.toml    # the site, with its link check
+zensical serve -f website/zensical.toml             # a local preview on http://127.0.0.1:8765
+```
+The endpoint pages, the API document, the MCP tools and settings and the services' state tables
+are generated from the code and committed: after a change of a route, a model, an MCP tool or a
+word list, run `python -m deploy.website`, or `tests/repo/test_website.py` fails. The site shows
+the repository docs as summaries, each naming its source; a drift guard keeps their names,
+settings and paths to that source. The version history is rendered from `CHANGELOG.md`.
+`.github/workflows/website.yml` runs the check and the strict build on every push and pull request;
+it deploys only from `main`, and only when the repository variable `PAGES_ENABLED` is `true`.
+
 ## Tests
 
 **Tests** (`tests/`, about 2800 unit tests, no Isabelle needed — they stub the backend/HTTP layer).

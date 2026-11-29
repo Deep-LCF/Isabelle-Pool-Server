@@ -1,0 +1,135 @@
+# The Isabelle Pool Server's website (website/README.md). Build it from the repository root:
+#   python -m deploy.website                              the generated pages and the rendered docs
+#   zensical build --strict -f website/zensical.toml      the site, into website/site/
+# The paths of the Snippets extension below are relative to the directory zensical runs in: the
+# repository root.
+
+[project]
+site_name = "Isabelle Pool Server"
+site_url = "https://deep-lcf.github.io/Isabelle-Pool-Server/"
+site_description = "Isabelle as a managed, concurrent service: a pool of warm proof sessions behind a REST API, and two MCP servers for LLM agents."
+repo_url = "https://github.com/Deep-LCF/Isabelle-Pool-Server"
+repo_name = "Deep-LCF/Isabelle-Pool-Server"
+copyright = "Released under the MIT License."
+docs_dir = "docs"
+site_dir = "site"
+dev_addr = "127.0.0.1:8765"
+
+nav = [
+  { "Home" = "index.md" },
+  { "System overview" = [
+    "overview/index.md",
+    { "Architecture" = "overview/architecture.md" },
+    { "The rules in force" = "overview/rules-in-force.md" },
+  ] },
+  { "Endpoints" = [
+    "endpoints/index.md",
+    { "Session pool" = "endpoints/session-pool.md" },
+    { "Small-step" = "endpoints/small-step.md" },
+    { "Big-step" = "endpoints/big-step.md" },
+    { "Heap images" = "endpoints/heap-images.md" },
+    { "Operations" = "endpoints/operations.md" },
+    { "Interactive reference" = "endpoints/reference.html" },
+  ] },
+  { "Compound services" = [
+    "services/index.md",
+    { "The fill job" = "services/fill-job.md" },
+    { "Document sync" = "services/document-sync.md" },
+    { "Chunk verification" = "services/verify-chunk.md" },
+    { "Checkpoints, rollback, restore" = "services/checkpoints.md" },
+    { "Big-step verification" = "services/big-step.md" },
+    { "Sledgehammer" = "services/sledgehammer.md" },
+    { "Heap images" = "services/heap-images.md" },
+    { "Session pool and memory" = "services/session-pool-and-memory.md" },
+    { "Diagnostic" = "services/diagnostic.md" },
+    { "MCP-side services" = "services/mcp-side.md" },
+  ] },
+  { "MCP servers" = [
+    "mcp/index.md",
+    { "Stepwise server" = [
+      { "Overview" = "mcp/stepwise/overview.md" },
+      { "Tools and settings" = "mcp/stepwise/tools.md" },
+    ] },
+    { "LSP server" = [
+      { "Overview" = "mcp/lsp/overview.md" },
+      { "Tools and settings" = "mcp/lsp/tools.md" },
+    ] },
+    { "Showcase" = "mcp/showcase.md" },
+  ] },
+  { "Memory" = "memory.md" },
+  { "Install and operate" = [
+    "install/index.md",
+    { "Operate and monitor" = "install/operate.md" },
+  ] },
+  { "Development" = "development.md" },
+  { "Version history" = "changelog.md" },
+  { "News" = ["blog/index.md"] },
+  { "Open issues and statements" = "statements.md" },
+]
+
+[project.theme]
+custom_dir = "overrides"
+language = "en"
+# No web fonts: the system's fonts, so a page asks no third party for them.
+font = false
+# The sidebar: without navigation.sections and navigation.expand, every section is a collapsible
+# dropdown, closed until it is opened (and open on its own pages); navigation.indexes makes a
+# section's index.md its title's page.
+features = [
+  "content.code.copy",
+  "content.tabs.link",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.path",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+[project.plugins.blog]
+blog_dir = "blog"
+post_date_format = "long"
+
+[project.validation]
+invalid_links = true
+invalid_link_anchors = true
+
+# The extensions, each listed (a list replaces Zensical's defaults). Left out on purpose: the
+# ones that rewrite plain text the repository's docs mean literally (smartsymbols: "(c)";
+# arithmatex: "$VAR"; tilde, caret, mark, emoji, magiclink, def_list).
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+toc.permalink = true
+pymdownx.betterem = {}
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.snippets.base_path = ["website/includes"]
+pymdownx.snippets.check_paths = true
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.tabbed.alternate_style = true
+pymdownx.tabbed.combine_header_slug = true

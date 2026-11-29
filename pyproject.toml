@@ -54,6 +54,14 @@ dev = [
     # The resolver that writes the lock (uv.lock, pylock.toml, pylock.dev.toml; [tool.uv] below),
     # pinned: `python -m deploy.lock`. Nothing installs with it: pip installs the lock.
     "uv==0.13.10",
+    # The website's generator (website/zensical.toml; `python -m deploy.website`, then
+    # `zensical build`), pinned, and the Markdown extensions its pages use (pymdownx: snippets,
+    # superfences with Mermaid, tabbed, details): each the latest release at least two weeks old
+    # (pymdown-extensions: the latest that supports every Python of requires-python; 13.0 and
+    # later need 3.11.5).
+    "zensical==0.1.1",
+    "pymdown-extensions==12.3",
+    "markdown==3.11.3",
 ]
 
 # The lock (deploy/lock.py): one resolution of every dependency above, for the platforms the
