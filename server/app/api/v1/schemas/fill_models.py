@@ -8,7 +8,13 @@ from pydantic import BaseModel, Field, field_validator
 from server.app.core.config import Memory, Timeouts
 from server.app.strict.input_guards import reject_code_execution
 
-from .answer_fields import TIMEOUT_HEAP_MB, TIMEOUT_MEMORY_STATE, TIMEOUT_PROBE_AGE
+from .answer_fields import (
+    ANSWER_RETRY,
+    ANSWER_STATE,
+    TIMEOUT_HEAP_MB,
+    TIMEOUT_MEMORY_STATE,
+    TIMEOUT_PROBE_AGE,
+)
 
 
 class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
@@ -212,10 +218,10 @@ class FillNoSorryResponse(BaseModel):
     load_success: bool
     load_error: Optional[str] = None
     state: Optional[str] = Field(
-        default=None, description="Only when the load timed out: kept or reset."
+        default=None, description=ANSWER_STATE + " Present only when the load timed out."
     )
     retry: Optional[str] = Field(
-        default=None, description="Only when the load timed out: larger_timeout."
+        default=None, description=ANSWER_RETRY + " Present only when the load timed out."
     )
     memory_state: Optional[str] = Field(default=None, description=TIMEOUT_MEMORY_STATE)
     heap_mb: Optional[float] = Field(default=None, description=TIMEOUT_HEAP_MB)
@@ -232,7 +238,12 @@ class FillCancelResponse(FillJobBody, _Cancelled):
 
     state: Optional[str] = Field(
         default=None,
-        description="Only when the job's last step still runs on the session: unknown.",
+        description=ANSWER_STATE + " Present only when the job's last step still runs on the "
+        "session (unknown).",
     )
-    retry: Optional[str] = Field(default=None, description="Then check_state.")
-    note: Optional[str] = Field(default=None, description="Then what that means for a call.")
+    retry: Optional[str] = Field(
+        default=None, description=ANSWER_RETRY + " Present only then (check_state)."
+    )
+    note: Optional[str] = Field(
+        default=None, description="Present only then: what it means for the next call."
+    )
