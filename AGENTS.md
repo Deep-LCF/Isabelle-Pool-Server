@@ -53,7 +53,7 @@ Design rationale for the architecture lives in `docs/DESIGN_CHOICES.md`; the liv
 - **Web framework**: FastAPI + Uvicorn. **HTTP client**: `httpx`.
 - **Metrics**: `prometheus-client`, `prometheus-fastapi-instrumentator`; Prometheus + Grafana + cAdvisor in compose.
 - **MCP**: `mcp>=1.14.1,<2` (the `mcp` extra in `pyproject.toml`; mcp 2.0 removed `mcp.server.fastmcp`; older versions do not pass `Optional[Context]` to a tool).
-- **Formatting/linting/type-checking**: `ruff` (format and lint, 100 columns; it replaces black and isort), `pylint`, `mypy --strict`.
+- **Formatting/linting/type-checking**: `ruff` (format and lint, 100 columns; it replaces black and isort), `pylint`, `mypy` (strict).
 - **Testing**: `pytest` (~380 unit tests, no Isabelle needed).
 
 ## Key configuration files
@@ -229,7 +229,7 @@ The rules, checked when the server (or an MCP server) starts: a boolean is pydan
 ## Code style guidelines
 
 - **Python formatting**: `ruff format`, line length 100. **Imports**: ruff's import order (`I`; first-party `server`, `client`, `mcp_servers`, `deploy`, `tests`).
-- **Type checking**: `mypy --strict` with `import-untyped` disabled. **Linting**: `ruff check` (`[tool.ruff.lint] select` in `pyproject.toml`) and `pylint`; pylint's disabled globally: `import-error`, `line-too-long`.
+- **Type checking**: `mypy` from the repository root (`[tool.mypy]`: `server`, `client` and `mcp_servers`, `strict`, `import-untyped` disabled, Python 3.11). **Linting**: `ruff check` (`[tool.ruff.lint] select` in `pyproject.toml`) and `pylint`; pylint's disabled globally: `import-error`, `line-too-long`.
 - **Scala formatting**: `scalafmt` 3.8.3, Scala 3 dialect, max column 100.
 - Most server files start with `from __future__ import annotations`.
 - Use the logging helpers in `server/app/core/logging.py` and the `logging_context(session_id=..., field=...)` context manager for structured logs.
@@ -263,7 +263,7 @@ Static checks:
 ```bash
 ruff format
 ruff check
-mypy server client mcp_servers
+mypy
 pylint server client mcp_servers
 ```
 

@@ -38,7 +38,8 @@ dev = [
     # The formatter and the linter (the import order and the line length included; [tool.ruff]
     # below), pinned: the same version as the ruff hooks of .pre-commit-config.yaml.
     "ruff==0.17.5",
-    "mypy",
+    # The type checker ([tool.mypy] below), pinned: a new release can find other errors by itself.
+    "mypy==2.4.1",
     # The layering gate (tests/repo/test_import_layers.py; [tool.importlinter] below), pinned.
     # 2.16 is the last release from the original repository (2.17 moved it; PyPI flags the
     # change of provenance) and grimp 3.19 the version it was tested with.
@@ -73,6 +74,12 @@ disable = [
 max-line-length = 100
 
 [tool.mypy]
+# `mypy` from the repository root checks these three packages. `server` and `server/app` are
+# namespace packages (no __init__.py), so a module's name is its path from the root.
+files = ["server", "client", "mcp_servers"]
+explicit_package_bases = true
+# The oldest Python the project supports: the 3.11 and 3.12 CI jobs give the same result.
+python_version = "3.11"
 disable_error_code = [
     "import-untyped",
 ]

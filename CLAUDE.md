@@ -192,7 +192,7 @@ black and isort.
 ruff format                       # Format (line-length=100); `ruff format --check` only reports
 ruff check                        # Lint (the import order, the line length, ...); --fix sorts imports
 pylint server client mcp_servers  # Lint (ignores venv, import-error, line-too-long)
-mypy server client mcp_servers    # Type check (strict=true, disable import-untyped)
+mypy                              # Type check ([tool.mypy]: server, client, mcp_servers; strict)
 ```
 `git blame` on GitHub skips the reformatting commits listed in `.git-blame-ignore-revs`; locally,
 once per clone: `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
