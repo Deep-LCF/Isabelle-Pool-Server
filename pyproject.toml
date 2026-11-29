@@ -51,6 +51,22 @@ dev = [
     "grimp==3.19",
     # The import rewriting of a module move (a libcst codemod, never a regex script).
     "libcst==1.9.0",
+    # The resolver that writes the lock (uv.lock, pylock.toml, pylock.dev.toml; [tool.uv] below),
+    # pinned: `python -m deploy.lock`. Nothing installs with it: pip installs the lock.
+    "uv==0.13.10",
+]
+
+# The lock (deploy/lock.py): one resolution of every dependency above, for the platforms the
+# server and CI run on, wheels only where they are required. Other platforms install from the
+# lists above, unpinned.
+[tool.uv]
+environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'linux' and platform_machine == 'aarch64'",
+]
+required-environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'linux' and platform_machine == 'aarch64'",
 ]
 
 [tool.setuptools]

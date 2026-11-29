@@ -68,14 +68,13 @@ RUN mkdir -p /opt \
 ENV ISABELLE_HOME=/opt/isabelle
 ENV PATH=$ISABELLE_HOME/bin:$PATH
 
-# Python deps first (cached independently of source edits). pyproject.toml is
-# the single dependency list: install its runtime deps plus the `mcp` extra
-# (mcp<2: mcp 2.0 removed mcp.server.fastmcp); the dev extra stays out of
-# the image. Extracted with tomllib so this layer depends on pyproject.toml only.
-COPY pyproject.toml /app/pyproject.toml
-RUN python -m pip install --upgrade pip \
- && python -c "import tomllib; p = tomllib.load(open('/app/pyproject.toml', 'rb'))['project']; [print(d) for d in p['dependencies'] + p['optional-dependencies']['mcp']]" > /tmp/deps.txt \
- && python -m pip install -r /tmp/deps.txt && rm /tmp/deps.txt
+# Python deps first (cached independently of source edits): the lock's runtime
+# deps and the `mcp` extra (pylock.toml, from pyproject.toml by `python -m
+# deploy.lock`), each pinned and checked against its hash by plain pip; the dev
+# extra stays out of the image. The pip version is the one CI installs the lock with.
+COPY pylock.toml /app/pylock.toml
+RUN python -m pip install pip==26.3 \
+ && python -m pip install -r /app/pylock.toml
 
 COPY . /app/
 

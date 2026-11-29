@@ -28,13 +28,15 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-          cache-dependency-path: |
-            pyproject.toml
-            client/pyproject.toml
-      - name: Install the server, the MCP and dev extras, and the client
+          cache-dependency-path: pylock.dev.toml
+      # The lock (pylock.dev.toml: the runtime, the mcp and dev extras; the image installs
+      # pylock.toml, the same versions), each package checked against its hash; then the server
+      # and the client themselves, without dependencies. The pip version is the image's.
+      - name: Install the lock, the server and the client
         run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[mcp,dev]" -e ./client
+          python -m pip install pip==26.3
+          pip install -r pylock.dev.toml
+          pip install --no-deps -e . -e ./client
       - name: Unit suite
         run: python -m pytest -q -p no:cacheprovider --ignore=tests/live
       - name: Import rules
