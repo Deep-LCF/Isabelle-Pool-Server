@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/Deep-LCF/Isabelle-Pool-Server/actions/workflows/ci.yml/badge.svg)](https://github.com/Deep-LCF/Isabelle-Pool-Server/actions/workflows/ci.yml)
 
+[![Website](https://github.com/Deep-LCF/Isabelle-Pool-Server/actions/workflows/website.yml/badge.svg)](https://github.com/Deep-LCF/Isabelle-Pool-Server/actions/workflows/website.yml)
+
 **Isabelle Pool Server** turns the Isabelle theorem prover into a managed, concurrent
 service: a pool of warm proof sessions behind a REST API, with lease-based ownership,
 memory-aware admission control and Prometheus observability. It is the Isabelle
