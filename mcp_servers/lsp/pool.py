@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
 from client.async_client import PoolAsyncClient
+from client.call_trace import detach_call
 
 from ..common import (  # noqa: F401  (is_not_found re-exported)
     KIND_BINDING,
@@ -580,6 +581,7 @@ class LspPool(GymClientMixin):
                             every_s: float = 5.0) -> None:
         """Retry closing a busy scratch session until it succeeds, it vanishes,
         or the attempt budget (+ grace) is exhausted."""
+        detach_call()  # outlives the tool call that dropped the session
         deadline = asyncio.get_running_loop().time() + Config.ATTEMPT_TIMEOUT + 60.0
         while asyncio.get_running_loop().time() < deadline:
             await asyncio.sleep(every_s)

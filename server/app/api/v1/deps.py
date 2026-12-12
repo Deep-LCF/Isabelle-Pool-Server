@@ -10,12 +10,13 @@ Admin gating and path-segment validation live here too so the three
 destructive heap endpoints and the admin listing share one implementation.
 """
 import asyncio
+import time
 from contextlib import asynccontextmanager
 from typing import Annotated, AsyncIterator, Optional
 
 from fastapi import Depends, Header, HTTPException
 
-from server.app.core import metrics
+from server.app.core import metrics, request_timing
 from server.app.core.config import Server
 from server.app.core.input_guards import validate_safe_name
 from server.app.core.logging import get_logger, set_logging_context
@@ -71,6 +72,7 @@ def leased_session(
     lease check runs after tagging so a lease error is logged with the id.
     """
     set_logging_context(session_id=session_id)
+    request_timing.note(session_id=session_id)
     lease_id = require_lease_id(x_lease_id)
     return session_manager.get_session(session_id, lease_id=lease_id, require_lease=True)
 
@@ -91,17 +93,20 @@ async def sledgehammer_slot(session_manager: SessionManager) -> AsyncIterator[No
     slots = getattr(session_manager, "slots", None)
     sem = getattr(session_manager, "sledgehammer_sem", None)
     metrics.sledgehammer_inflight.inc()
+    queued = time.perf_counter()
     try:
         if slots is not None:
             # fill_sorries §1.4: the tier-aware counter shared with fill steps;
             # parkable=False keeps the synchronous call refused at capacity 0.
             await slots.acquire(parkable=False)
+            request_timing.add("slot_wait_ms", (time.perf_counter() - queued) * 1000)
             try:
                 yield
             finally:
                 await slots.release()
         elif sem is not None:
             async with sem:
+                request_timing.add("slot_wait_ms", (time.perf_counter() - queued) * 1000)
                 yield
         else:
             yield

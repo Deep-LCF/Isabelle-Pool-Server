@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import re
+import time
 from typing import Any, Optional
 
 import httpx
+
+from .call_trace import current_call, request_entry
 
 THEORY_RE = re.compile(r'(?ms)^[ \t]*theory\s+(?:"([^"\n]+)"|([A-Za-z0-9_\'.-]+))')
 BASE_URL = "/api/v1/sessions"
@@ -47,13 +50,26 @@ class ClientBase:
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
     ) -> httpx.Response:
-        response = await self.client.request(
-            method=method,
-            url=path,
-            json=json_body,
-            headers=headers,
-            timeout=timeout if timeout is not None else self.timeout,
-        )
+        trace = current_call()
+        if trace is not None:
+            headers = {**(headers or {}), **trace.headers()}
+        started = time.time()
+        try:
+            response = await self.client.request(
+                method=method,
+                url=path,
+                json=json_body,
+                headers=headers,
+                timeout=timeout if timeout is not None else self.timeout,
+            )
+        except Exception as exc:
+            if trace is not None:
+                trace.record(request_entry(method, path, started, None, None, type(exc).__name__))
+            raise
+        if trace is not None:
+            trace.record(
+                request_entry(method, path, started, response.status_code, response.headers)
+            )
         state = response.headers.get("X-Memory-State")
         if state:
             self.last_memory_state = state

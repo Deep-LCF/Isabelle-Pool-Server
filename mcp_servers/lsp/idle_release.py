@@ -17,6 +17,8 @@ import logging
 import time
 from typing import Any, List
 
+from client.call_trace import detach_call
+
 from ..common import KIND_BINDING
 from .config import Config
 
@@ -58,6 +60,7 @@ async def release_once(pool: Any, max_idle_s: float, now: float | None = None) -
 
 
 async def _run(pool: Any) -> None:
+    detach_call()  # releases belong to no tool call (client/call_trace.py)
     period = max(5.0, min(60.0, Config.IDLE_RELEASE_S / 4))
     while Config.IDLE_RELEASE_S > 0:
         await asyncio.sleep(period)
