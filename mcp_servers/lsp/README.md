@@ -142,7 +142,16 @@ parser (client wrapper: `async_client.parse_theory_header`).
 | `..._STATELESS_HTTP` | false | streamable-http without MCP session ids: a client needs no re-initialize after a dropped connection or a restart of this process (no tool keeps per-client state) |
 | `..._IDLE_RELEASE_S` | 0 | release open files and close warm scratch sessions unused this long (s); for a resident streamable-http server shared by clients that come and go, which never exits and so would otherwise renew an ended client's leases forever (0 = off; a stdio server ends with its client) |
 
-Timing (both MCPs, no `_LSP_` in the name): `ISABELLE_MCP_CLIENT_ID` (default `<host>-<pid>`) is sent as `X-Client-Id` with every request, and every tool call gets an id sent as `X-Call-Id`, so the server's request log (`ISABELLE_SERVER_REQUEST_LOG`) can be grouped by agent and by tool call. `ISABELLE_MCP_CALL_LOG=<path>` (unset = off) appends one JSON line per tool call: tool, scalar args, total time, outcome, and each HTTP request with its round trip and the server's time. Tool results are unchanged. The id is per MCP process: with one stdio MCP per agent it names the agent; a resident streamable-http MCP shared by several clients gives them all the same id. `evaluation/scripts/call_timing.py` joins the two logs and a Claude Code transcript.
+Timing (both MCPs, no `_LSP_` in the name; nothing to configure): every request carries the agent id
+`X-Client-Id` (`ISABELLE_MCP_CLIENT_ID`, default `<host>-<random>` drawn once per MCP process), the
+tool-call id `X-Call-Id` and the tool name `X-Tool`, so the server's request log
+(`ISABELLE_SERVER_REQUEST_LOG`) can be grouped by agent, tool and call. The MCP also appends one JSON
+line per tool call (tool, scalar args, total time, outcome, each HTTP request with its round trip and
+the server's time) to `ISABELLE_MCP_CALL_LOG`, default `<repo>/logs/mcp-calls.jsonl` (empty = off; a
+log that cannot be written is skipped). Tool results are unchanged. The id is per MCP process: with
+one stdio MCP per agent it names the agent; a resident streamable-http MCP shared by several clients
+gives them all the same id. `evaluation/scripts/call_timing.py` joins the two logs and a Claude Code
+transcript.
 
 ## Run
 

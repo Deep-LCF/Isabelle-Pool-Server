@@ -36,6 +36,7 @@ from server.app.core.config import Logging
 
 CLIENT_ID_HEADER = "X-Client-Id"
 CALL_ID_HEADER = "X-Call-Id"
+TOOL_HEADER = "X-Tool"
 DURATION_HEADER = "X-Server-Duration-Ms"
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 
 import httpx
@@ -13,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from client._base import ClientBase
 from client.call_trace import CALL_ID_HEADER, CLIENT_ID_HEADER, detach_call, traced_call
-from mcp_servers.common import SessionRegistry, ToolNames, make_guard
+from mcp_servers.common import SessionRegistry, ToolNames, call_log, make_guard
 from server.app.core import request_timing
 from server.app.core.config import Logging
 from server.app.main import app
@@ -50,6 +51,7 @@ def test_trace_adds_ids_and_records_requests():
     assert CLIENT_ID_HEADER.lower() not in seen[0] and CLIENT_ID_HEADER.lower() not in seen[2]
     assert seen[1][CLIENT_ID_HEADER.lower()] == "agent-1"
     assert seen[1][CALL_ID_HEADER.lower()] == trace.call_id
+    assert "x-tool" not in seen[1]  # no tool given
     assert [r["path"] for r in trace.requests] == ["/b"]
     rec = trace.requests[0]
     assert rec["status"] == 200 and rec["server_ms"] == 12.5 and rec["request_id"] == "r1"
@@ -114,12 +116,13 @@ def test_guard_writes_one_call_record(tmp_path, monkeypatch):
     assert first["args"] == {"file_path": "/w/A.thy", "line": 3}
     assert [r["path"] for r in first["requests"]] == ["/goals", "/state"]
     assert {h[CALL_ID_HEADER.lower()] for h in seen[:2]} == {first["call_id"]}
+    assert {h["x-tool"] for h in seen[:2]} == {"isabelle_goal"}
     assert second["outcome"] == "http_503" and second["call_id"] != first["call_id"]
 
 
-def test_guard_without_log_path_writes_nothing(tmp_path, monkeypatch):
-    monkeypatch.delenv("ISABELLE_MCP_CALL_LOG", raising=False)
-    monkeypatch.chdir(tmp_path)
+def test_guard_log_off_when_empty(tmp_path, monkeypatch):
+    monkeypatch.setenv("ISABELLE_MCP_CALL_LOG", "")
+    monkeypatch.setattr(call_log, "DEFAULT_LOG", str(tmp_path / "logs" / "mcp-calls.jsonl"))
 
     @_guard()
     async def isabelle_noop() -> str:
@@ -129,15 +132,45 @@ def test_guard_without_log_path_writes_nothing(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_guard_logs_by_default_with_a_process_id(tmp_path, monkeypatch):
+    monkeypatch.delenv("ISABELLE_MCP_CALL_LOG", raising=False)
+    monkeypatch.delenv("ISABELLE_MCP_CLIENT_ID", raising=False)
+    log = tmp_path / "logs" / "mcp-calls.jsonl"  # directory made on first write
+    monkeypatch.setattr(call_log, "DEFAULT_LOG", str(log))
+
+    @_guard()
+    async def isabelle_noop() -> str:
+        return "{}"
+
+    asyncio.run(isabelle_noop())
+    asyncio.run(isabelle_noop())
+    recs = [json.loads(x) for x in log.read_text().splitlines()]
+    assert len(recs) == 2 and recs[0]["client_id"] == recs[1]["client_id"] == call_log.client_id()
+    assert recs[0]["client_id"].rsplit("-", 1)[1] != str(os.getpid())  # random, not the pid
+
+
+def test_guard_answers_when_log_cannot_be_written(tmp_path, monkeypatch):
+    blocker = tmp_path / "file"
+    blocker.write_text("")
+    monkeypatch.setenv("ISABELLE_MCP_CALL_LOG", str(blocker / "sub" / "calls.jsonl"))
+
+    @_guard()
+    async def isabelle_noop() -> str:
+        return "{}"
+
+    assert asyncio.run(isabelle_noop()) == "{}"
+
+
 def test_server_request_log_and_duration_header(tmp_path, monkeypatch):
     log = tmp_path / "requests.jsonl"
     monkeypatch.setattr(Logging, "REQUEST_LOG", str(log))
     client = TestClient(app, raise_server_exceptions=False)
-    resp = client.get("/healthz", headers={"X-Client-Id": "run-7", "X-Call-Id": "c1"})
+    resp = client.get("/healthz", headers={"X-Client-Id": "run-7", "X-Call-Id": "c1",
+                                           "X-Tool": "isabelle_goal"})
     assert resp.status_code == 200
     assert float(resp.headers["X-Server-Duration-Ms"]) >= 0
     rec = json.loads(log.read_text().splitlines()[-1])
-    assert rec["client_id"] == "run-7" and rec["call_id"] == "c1"
+    assert rec["client_id"] == "run-7" and rec["call_id"] == "c1" and rec["tool"] == "isabelle_goal"
     assert rec["path"] == "/healthz" and rec["status"] == 200
     assert rec["request_id"] == resp.headers["X-Request-ID"]
     assert rec["total_ms"] == float(resp.headers["X-Server-Duration-Ms"])

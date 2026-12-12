@@ -2,8 +2,8 @@
 
 A caller (the MCP tool guard) opens a :class:`CallTrace` for one logical call, e.g. one MCP tool
 call, with :func:`traced_call`. While it is open, every request ``ClientBase._request`` sends
-carries the headers ``X-Client-Id`` and ``X-Call-Id`` (the server writes them into its request
-log), and the trace records each request: method, path, status, round-trip time and the server's
+carries the headers ``X-Client-Id``, ``X-Call-Id`` and ``X-Tool`` (the server writes them into
+its request log), and the trace records each request: method, path, status, round-trip time and the server's
 own processing time (response header ``X-Server-Duration-Ms``). With the two logs one call can be
 split into client-side time, network/HTTP time and server time.
 
@@ -22,6 +22,7 @@ from typing import Any, Iterator, Optional
 
 CLIENT_ID_HEADER = "X-Client-Id"
 CALL_ID_HEADER = "X-Call-Id"
+TOOL_HEADER = "X-Tool"
 SERVER_DURATION_HEADER = "X-Server-Duration-Ms"
 REQUEST_ID_HEADER = "X-Request-ID"
 
@@ -29,12 +30,16 @@ REQUEST_ID_HEADER = "X-Request-ID"
 @dataclass
 class CallTrace:
     client_id: str
+    tool: str = ""
     call_id: str = field(default_factory=lambda: uuid.uuid4().hex[:16])
     requests: list[dict[str, Any]] = field(default_factory=list)
     open: bool = True
 
     def headers(self) -> dict[str, str]:
-        return {CLIENT_ID_HEADER: self.client_id, CALL_ID_HEADER: self.call_id}
+        headers = {CLIENT_ID_HEADER: self.client_id, CALL_ID_HEADER: self.call_id}
+        if self.tool:
+            headers[TOOL_HEADER] = self.tool
+        return headers
 
     def record(self, entry: dict[str, Any]) -> None:
         if self.open:
@@ -53,9 +58,9 @@ def current_call() -> Optional[CallTrace]:
 
 
 @contextmanager
-def traced_call(client_id: str) -> Iterator[CallTrace]:
+def traced_call(client_id: str, tool: str = "") -> Iterator[CallTrace]:
     """Open a trace for one call; closed (no more records) when the block ends."""
-    trace = CallTrace(client_id=client_id)
+    trace = CallTrace(client_id=client_id, tool=tool)
     token = _CURRENT.set(trace)
     try:
         yield trace

@@ -159,6 +159,7 @@ def _write_request_record(
         "request_id": request_id,
         "client_id": request.headers.get(request_timing.CLIENT_ID_HEADER),
         "call_id": request.headers.get(request_timing.CALL_ID_HEADER),
+        "tool": request.headers.get(request_timing.TOOL_HEADER),
         "method": request.method,
         "path": request.url.path,
         "status": status,

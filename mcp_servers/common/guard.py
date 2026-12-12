@@ -56,7 +56,7 @@ def make_guard(  # pylint: disable=too-many-arguments
             # One trace per tool call (call_log.py): ids on every request, one log line.
             started = time.time()
             outcome = "ok"
-            with traced_call(call_log.client_id()) as trace:
+            with traced_call(call_log.client_id(), fn.__name__) as trace:
                 try:
                     out = await guarded(*args, **kwargs)
                     if isinstance(out, _HttpErrorResult):
