@@ -7,13 +7,7 @@
 These rules apply to every user request:
 
 ### Rule 1: Plan or research before implementing
-For every user request, start with planning, research, or investigation **unless the user explicitly says "implement"**. Do not make core code edits, file modifications, or destructive changes before a plan or research phase has been completed and communicated.
-
-Examples:
-- "Fix this bug" → investigate first, then propose a fix.
-- "Add a feature" → plan first.
-- "How does X work?" → research and explain.
-- "Implement X" → proceed directly to implementation.
+Unless the user says "implement", a request that would change source files starts with investigation and a proposed plan; edit source files only after the user agrees to it. Questions get an explanation, not edits. Reading code, running tests and writing artifacts under `claude-work/` need no go-ahead.
 
 For bug reports specifically: analyze first, present the list of bugs found with affected files and root causes, and ask the user explicitly whether to fix them now or later. Do not edit code until the user confirms. Bugs are tracked in `docs/ISSUES.md` (numbered `Bug N` sections + the Open Findings Tracker + a dated work log); a fix is not done until its ISSUES.md row is updated and a regression test exists.
 
@@ -47,14 +41,14 @@ Design rationale for the architecture lives in `docs/DESIGN_CHOICES.md`; the liv
 ## Technology stack
 
 - **Theorem prover**: Isabelle 2026 — the `ISABELLE_VERSION` build arg in `deploy/Dockerfile` (default `Isabelle2026`; the 2026 release candidates also build; `Isabelle2025-2` and earlier do not, the PIDE header API changed in 2026-RC1). Heaps are version-locked: never share a user-data volume across versions.
-- **Python**: 3.12 in Docker; 3.10+ acceptable for local dev. On the maintainer's host Python lives in the conda env `Isabelle Pool Server` (`conda run -n Isabelle Pool Server ...`); in the container it is `/usr/local/bin/python`.
+- **Python**: 3.12 in Docker; 3.10+ acceptable for local dev. On the maintainer's host Python lives in the conda env `IsabelleGym` (`conda run -n IsabelleGym ...`); in the container it is `/usr/local/bin/python`.
 - **Scala**: Scala 3, compiled by Isabelle itself (`isabelle scala_build` from `server/repl/etc/build.props`; no Gradle/JDK in the install — `build.gradle` is IDE-only). scalafmt 3.8.3.
 - **Interop**: Py4J (`server/repl/src/python/repl_backend_gateway.py` ↔ one shared gateway JVM).
 - **Web framework**: FastAPI + Uvicorn. **HTTP client**: `httpx`.
 - **Metrics**: `prometheus-client`, `prometheus-fastapi-instrumentator`; Prometheus + Grafana + cAdvisor in compose.
 - **MCP**: `mcp>=1.2,<2` (the `mcp` extra in `pyproject.toml`; mcp 2.0 removed `mcp.server.fastmcp`).
 - **Formatting/linting/type-checking**: `black` (88), `isort` (profile black), `pylint`, `mypy --strict`.
-- **Testing**: `pytest` (~380 unit tests, no Isabelle needed).
+- **Testing**: `pytest` (unit tests, no Isabelle needed).
 
 ## Key configuration files
 
@@ -62,7 +56,7 @@ Design rationale for the architecture lives in `docs/DESIGN_CHOICES.md`; the liv
 |------|---------|
 | `pyproject.toml` | setuptools package `isabelle-pool-server` (packages: `server*` only); the **single dependency list** — runtime deps (`fastapi[standard]`, `py4j`, prometheus) + extras `mcp`, `eval`, `dev`; tool config for black/isort/mypy/pylint/pytest/coverage. `[tool.pytest.ini_options] addopts = ""` — pytest adds no coverage flags by itself. |
 | `client/pyproject.toml` | The async client is its own distribution (`pip install -e ./client`), httpx only. |
-| `deploy/Dockerfile` | `python:3.12-slim` + fontconfig (no JDK — Isabelle's bundled one compiles the backend via `isabelle scala_build`) + Isabelle tarball for the build arch (x86-64 or ARM, mirror fallback with a 1 MB/s floor); installs deps, runs `server/repl/Admin/init`, `gradlew build`. `CMD` is `server/repl/Admin/container_entrypoint.sh`, which **starts the server**. |
+| `deploy/Dockerfile` | `python:3.12-slim` + fontconfig (no JDK — Isabelle's bundled one compiles the backend via `isabelle scala_build`) + Isabelle tarball for the build arch (x86-64 or ARM, mirror fallback with a 1 MB/s floor); installs deps, runs `server/repl/Admin/init`. `CMD` is `server/repl/Admin/container_entrypoint.sh`, which **starts the server**. |
 | `docker-compose.yml` | Services `isabelle-pool-server` (builds natively for the host arch — do not pin `platform: linux/amd64`, qemu emulation makes Isabelle 5–20x slower), `prometheus`, `grafana`, `cadvisor`; `env_file: .env`; named volume `isabelle_user_data` → `/root/.isabelle`; `mem_limit: 14g` so the cgroup memory gate bites at a known ceiling. |
 | `.env.example` / `.env` | Every server knob, annotated. `.env` is **not** tracked — `./deploy/setup.sh` creates it (with a random `ISABELLE_ADMIN_TOKEN`), or `cp .env.example .env`. Value lines must not carry inline `#` comments (`int()` parsing in `core/config.py` fails on them). |
 | `deploy/setup.sh` | Docker path in one command (`--install-docker`, `--verify`, `--build-heaps "..."`, `--no-build`, `--isabelle-version`; refuses a stale image, checks the container's `isabelle version`); noisy output to `logs/setup.log`. Shares `deploy/lib.sh` (status lines, `run_logged`, `wait_healthz`, `smoke_test`) with `native_setup.sh`. |
@@ -103,7 +97,7 @@ Changing `.env` needs `docker compose up -d --force-recreate isabelle-pool-serve
 Prerequisites: Python 3.10+, Isabelle installed and on `PATH` as `isabelle` (no JDK — Isabelle bundles its own). One command: `./deploy/native_setup.sh` (`--system` also installs Isabelle; see docs/INSTALL_MANUAL.md).
 
 ```bash
-python -m venv .venv && source .venv/bin/activate   # or the Isabelle Pool Server conda env
+python -m venv .venv && source .venv/bin/activate   # or the IsabelleGym conda env
 python -m pip install --upgrade pip
 python -m pip install -e ".[mcp,dev]" -e ./client   # pyproject.toml is the single dependency list
 export PYTHONPATH="$PWD:${PYTHONPATH:-}"
@@ -140,7 +134,7 @@ repo_root/
 │   └── (deps: the `mcp` extra in pyproject.toml)
 ├── server/
 │   ├── repl/                       # Scala/ML Isabelle REPL backend (an Isabelle component; launched only by the server)
-│   │   ├── src/main/scala/repl/    # 17 files
+│   │   ├── src/main/scala/repl/    # backend sources
 │   │   │   ├── repl_backend_gateway.scala   # Py4J entry point / factories (one shared JVM)
 │   │   │   ├── repl_backend.scala + backend_{lifecycle,chunk_ops,file_ops,probes}.scala   # per-session backend
 │   │   │   ├── repl_session.scala           # PIDE document edits, checkpoints (issued-id validation, Bug 22)
@@ -228,19 +222,19 @@ All variables are read from `server/app/core/config.py` unless noted; `.env.exam
 | `ISABELLE_ADMIN_TOKEN` | (empty = disabled) | `X-Admin-Token` for the admin listing, force-close, heap deletes; the server's only credential. |
 | `ISABELLE_ALLOW_ML_COMMANDS` | false | Policy switch for the ML-execution denylist (Bug 12). **true = any client runs arbitrary code in the container.** |
 | `ISABELLE_ENABLE_MEMORY_MANAGEMENT` | true | Enable the cgroup memory admission gate. |
-| `ISABELLE_MEMORY_PRESSURE_THRESHOLD` / `_MIN_AVAILABLE_MB` / `_FALLBACK_SYSTEM_MB` | 85.0 / 256 / 4096 | Block new sessions above this used %, below this free MB; assumed total when cgroup info is unavailable. |
+| `ISABELLE_MEMORY_PRESSURE_THRESHOLD` / `_MIN_AVAILABLE_MB` / `_FALLBACK_SYSTEM_MB` | 85.0 / 512 / 4096 | Block new sessions above this used %, below this free MB; assumed total when cgroup info is unavailable. |
 | `ISABELLE_MEMORY_EVICTION_SETTLE_S` / `_ADMISSION_RETRIES` / `_ADMISSION_RETRY_DELAY_S` | 2.0 / 3 / 2.0 | Settle wait and retry policy around memory-gated admission. |
 | `ISABELLE_HOME` | /opt/isabelle | Where the gateway (`repl_backend_gateway.py`) and the heap pool (`heap_pool.default_isabelle()`) find `bin/isabelle`; `Admin/init` and the entrypoint read it too. Set it on native installs. |
 | `ISABELLE_ML_MAXHEAP_MB` | 16384 | Per-process Poly/ML `--maxheap` written into the user settings by the container entrypoint (`ensure_settings.sh`; an existing value is kept). The memory guard reads the value the provers actually get (`isabelle getenv ML_OPTIONS`), this one only as a fallback. |
 | `ISABELLE_MEMORY_GUARD_INTERVAL_S` / `_GUARD_HEAP_FRACTION` | 5 / 0.75 | Memory guard (`services/memory_guard.py`): every interval, a session whose ML heap in use exceeds fraction x `--maxheap` has its running `attempt` candidates cancelled (`cancelled: "memory"`), or with none its running file commands (`Session.cancel_exec`; the next report carries `error_kind: "memory"`). |
 | `ISABELLE_CGROUP_SCOPES` / `ISABELLE_SESSION_MEMORY_MAX` / `ISABELLE_BUILD_MEMORY_MAX` | auto / 24G / 32G | `services/cgroup_scope.py`: when `systemd-run --user` works at start-up, every session prover (Isabelle option `process_policy`) and every `isabelle build` runs in its own scope with this `MemoryMax`, in the slice `ips_pool_<port>.slice` (counted by the admission gate); otherwise a warning and no scope. `off` disables it. |
 | `ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER` | max(1, min(8, cpu//8)) | Server-wide sledgehammer cap. |
-| `ISABELLE_PARALLEL_PROOFS` | 2 | Isabelle `parallel_proofs` per session (Scala side, `session_manager.scala`). `ISABELLE_SESSION_THREADS` exists but is a no-op (see CLAUDE.md). |
+| `ISABELLE_PARALLEL_PROOFS` | 2 | Isabelle `parallel_proofs` per session (Scala side, `session_manager.scala`). `ISABELLE_SESSION_THREADS` (default 4) sets Isabelle `threads` per session and how many `attempt` candidates run at once (`session_manager.scala`). |
 | `ISABELLE_TIMEOUT_COMMAND` / `_BIGSTEP` / `_STATUS` / `_PROOF_STATE` / `_CHECKPOINT_SAVE` / `_CHECKPOINT_RESTORE` / `_SESSION_CREATE` | 30 / 300 / 300 / 30 / 30 / 30 / 600 | Per-operation wall budgets (seconds). |
 | `ISABELLE_TIMEOUT_BACKEND_GRACE` | 10 | Python future timeout = request timeout + this, so the JVM's own timeout result (with rollback) arrives first. |
 | `ISABELLE_REPL_SUBGOALS_TIMEOUT` / `_LOCAL_FACTS_TIMEOUT` / `_GLOBAL_FACTS_TIMEOUT_MINUTES` / `ISABELLE_REPL_SETTLE_TIMEOUT` | 20 / 20 / 5 / 60 | Overlay-query and settle budgets (read by both Python and the Scala gateway; ENV-1 in ISSUES.md notes a case where a command-line value did not reach the JVM). |
 | `ISABELLE_REPL_GATEWAY_POLL_INTERVAL` / `_POLL_TIMEOUT` / `_TERMINATE_WAIT`, `ISABELLE_BACKEND_EXIT_TIMEOUT` / `_JOIN_TIMEOUT` / `_QUEUE_POLL`, `ISABELLE_PY4J_READ_TIMEOUT` | 0.1 / 20 / 3, 60 / 5 / 0.1, 900 | Gateway spawn/exit and Py4J plumbing. |
-| `ISABELLE_HEAP_POOL_DIR` / `ISABELLE_HEAP_POOL_ALLOWED_ROOTS` / `ISABELLE_HEAP_POOL_BUILD_TIMEOUT_S` / `ISABELLE_MAX_CONCURRENT_BUILDS` / `ISABELLE_HEAP_POOL_GC_IMAGES` | /root/.isabelle/heap_pool / /app:/root/.isabelle / 3600 / 1 / true | Heap pool. |
+| `ISABELLE_HEAP_POOL_DIR` / `ISABELLE_HEAP_POOL_ALLOWED_ROOTS` / `ISABELLE_HEAP_POOL_BUILD_TIMEOUT_S` / `ISABELLE_MAX_CONCURRENT_BUILDS` / `ISABELLE_HEAP_POOL_GC_IMAGES` | /root/.isabelle/heap_pool / /app:/root/.isabelle / 3600 / 4 / true | Heap pool. |
 | `ISABELLE_SERVER_HOST` / `PORT` | 0.0.0.0 / 8000 | Uvicorn bind address/port. |
 | `ISABELLE_SERVER_LOG_LEVEL` / `LOG_DIR` / `LOG_FILE` / `MAX_LOG_SIZE_BYTES` / `LOG_BACKUP_COUNT` / `ENABLE_FILE_LOGGING` | INFO / logs / server.log / 10 MB / 5 / true | Logging and rotation. |
 | `ISABELLE_SERVER_REQUEST_ID_HEADER` | X-Request-ID | Header used for request correlation. |
@@ -259,10 +253,10 @@ MCP variables: `mcp_servers/stepwise/config.py` (prefix `ISABELLE_MCP_`: `GYM_UR
 
 ## Testing instructions
 
-`tests/` holds ~380 unit tests, all runnable **without an Isabelle backend** (they stub the backend, the gateway subprocess, or the HTTP transport). Run from the repo root:
+`tests/` holds the unit tests, all runnable **without an Isabelle backend** (they stub the backend, the gateway subprocess, or the HTTP transport). Run from the repo root:
 
 ```bash
-pytest                                   # host: conda run -n Isabelle Pool Server pytest; container: docker exec isabelle-pool-server pytest
+pytest                                   # host: conda run -n IsabelleGym pytest; container: docker exec isabelle-pool-server pytest
 pytest tests/test_mcp_lsp_server.py -q   # one module
 ```
 
@@ -330,7 +324,7 @@ For the cross-MCP comparison harness, see `evaluation/MCP-comparison/README.md` 
 - The container entrypoint **starts the server** (`exec python -m server.app.main`) after re-registering components and writing the ML heap cap; `docker compose logs -f isabelle-pool-server` is the live log.
 - `mem_limit: 14g` must stay below the Docker VM's own memory or the cgroup gate goes blind; on smaller machines lower it **and** `ISABELLE_POOL_SIZE`.
 - Logs rotate by size (`ISABELLE_SERVER_MAX_LOG_SIZE_BYTES`, default 10 MB, 5 backups) in `logs/server.log`.
-- **JVM observability (Bug 11):** `ISABELLE_SCALA_JAVA_OPTIONS` in `.env` is **dead config** — nothing in the Isabelle toolchain consumes it, and neither `JAVA_TOOL_OPTIONS` (filtered) nor env-set `ISABELLE_TOOL_JAVA_OPTIONS` (clobbered by settings evaluation) reaches the JVM. The only reliable channel for JVM/ML options is the Isabelle user settings file (`$ISABELLE_HOME_USER/etc/settings`), which the entrypoint manages: it writes the `ML_OPTIONS` heap cap and an `-Xlog:gc*` line producing per-PID rotated GC logs at `logs/isabelle-jvm-gc-<pid>.log`; JVM stdout/stderr land in `logs/gateway-jvm.log`. The gateway JVM runs ZGC with `-Xmx4g` (launcher defaults).
+- **JVM observability (Bug 11):** `ISABELLE_SCALA_JAVA_OPTIONS` in `.env` is **dead config** — nothing in the Isabelle toolchain consumes it, and neither `JAVA_TOOL_OPTIONS` (filtered) nor env-set `ISABELLE_TOOL_JAVA_OPTIONS` (clobbered by settings evaluation) reaches the JVM. The only reliable channel for JVM/ML options is the Isabelle user settings file (`$ISABELLE_HOME_USER/etc/settings`), which the entrypoint manages: it writes the `ML_OPTIONS` heap cap and an `-Xlog:gc*` line producing per-PID rotated GC logs at `logs/isabelle-jvm-gc-<pid>.log`; JVM stdout/stderr land in `logs/gateway-jvm.log`. The gateway JVM's `-Xmx` comes from `ISABELLE_GATEWAY_JVM_HEAP_MB`, passed as `isabelle scala -J` options by `repl_backend_gateway.py` (GC log `logs/gateway-gc-<pid>.log`).
 - **ML heap cap:** the entrypoint writes `ML_OPTIONS="--minheap 500 --enablegcsharing --maxheap $ISABELLE_ML_MAXHEAP_MB"` (default 16384) into `/root/.isabelle/etc/settings`, so every poly process (sessions and `isabelle build` children) fails cleanly instead of OOM-killing the cgroup. It must live in the user settings file (the polyml component's `etc/settings` forces `ML_OPTIONS=""`), and it is a full replacement of the platform default, so the defaults are restated. Builds pick it up immediately; running gateway JVMs only after a restart.
 - **Turnkey image:** `./deploy/export_turnkey.sh [tag] [--save]` builds it from the running container (README A7); `archive/rc0-image/` holds the RC0-era recipe and runbook.
 

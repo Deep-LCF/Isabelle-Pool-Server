@@ -7,13 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 These rules apply to every user request:
 
 ### Rule 1: Plan or research before implementing
-For every user request, start with planning, research, or investigation **unless the user explicitly says "implement"**. Do not make core code edits, file modifications, or destructive changes before a plan or research phase has been completed and communicated.
-
-Examples:
-- "Fix this bug" → investigate first, then propose a fix.
-- "Add a feature" → plan first.
-- "How does X work?" → research and explain.
-- "Implement X" → proceed directly to implementation.
+Unless the user says "implement", a request that would change source files starts with investigation and a proposed plan; edit source files only after the user agrees to it. Questions get an explanation, not edits. Reading code, running tests and writing artifacts under `claude-work/` need no go-ahead.
 
 ### Rule 2: Ask before choosing among options
 If you present multiple approaches or options to the user, **always ask which one they want before implementing**. Do not proceed with one option on your own just because you prefer it. Wait for the user's explicit choice.
@@ -86,7 +80,7 @@ The REPL backend bridges Python ↔ Scala ↔ Isabelle/ML. It uses **Py4J** for 
 - server/repl/src/main/scala/repl/repl_backend_gateway.scala - Entry point for Py4J gateway; exposes ReplBackendGateway object with factory methods for creating REPL backends with various configurations (caching, memory management, field selection)
 - server/repl/src/main/scala/repl/repl_backend.scala - Core backend class managing Isabelle sessions, state, and proof operations
 - server/repl/src/main/scala/repl/server_utils.scala - Low-level Isabelle server/session creation utilities
-- server/repl/src/main/scala/repl/backend_probes.scala - Read-only state queries (subgoals, in-proof, facts, sledgehammer, proof state) run as PIDE OVERLAY queries on the document's last command via Overlay_Queries.overlay_query (the memory probe on the first finished command) — no document edits, no ML→Scala channels (since 2026-09-30); probe_transient (POST /diagnostic) is the one insertion-based probe left
+- server/repl/src/main/scala/repl/backend_probes.scala - Read-only state queries (subgoals, in-proof, facts, sledgehammer, proof state) run as PIDE OVERLAY queries on the document's last command via Overlay_Queries.overlay_query (the memory probe on the first finished command) — no document edits, no ML→Scala channels; probe_transient (POST /diagnostic) is the one insertion-based probe left
 - server/repl/src/main/scala/repl/overlay_registry.scala - the session's overlay registry (every overlay query joins and leaves on its own; PIDE gets the union) and the overlay query machinery (Overlay_Queries)
 - server/repl/src/main/scala/repl/backend_attempts.scala + server/repl/src/ml/Attempt.ML - candidate proofs in the file session (POST /api/v1/sessions/{id}/attempt, LSP MCP isabelle_multi_attempt): one overlay per candidate on the last command before the line, run command by command like PIDE (reset_state + command_errors, proofs not forked), Timeout.apply_physical per candidate, overlay removed 15 s after the limit; `cancel_attempts(reason)` callable from any thread; services/session_attempt.py builds the per-candidate reports
 - server/repl/src/ml/REPL.ML - ML-side Query_Operation registrations (isabelle_pool_server_goals / in_proof / local_facts / global_facts / state / sledgehammer) plus the extraction functions they call (NOTE: path is src/ml/, not src/main/ml/)
@@ -126,22 +120,20 @@ Async HTTP client for end-users. Provides high-level workflows for session creat
 - client/async_client.py - PoolAsyncClient class with methods:
   - Session lifecycle: create_session(), acquire_session(), release_session(), close_session()
   - Small-step: execute_command(), enter_theory(), get_proof_state()
-  - Automation: sledgehammer() - runs Isabelle's sledgehammer on the current proof goal; returns success/suggestions/raw_output/execution_time plus outcome (`proved` | `none` | `timeout` | `error`) and method — `success` is true only when a proof was found ("No proof found" used to count as success; changed 2026-10-18)
+  - Automation: sledgehammer() - runs Isabelle's sledgehammer on the current proof goal; returns success/suggestions/raw_output/execution_time plus outcome (`proved` | `none` | `timeout` | `error`) and method — `success` is true only when a proof was found
   - Fill job: fill_sorries() starts the server-side sledgehammer job on every `sorry` of a text (202; per-sorry results, ETA, `patched_text`), fill_status() polls it, fill_cancel() stops it
   - Big-step: verify_bigstep_text(), verify_bigstep_file()
   - Checkpointing: checkpoint_session(), rollback_to_checkpoint()
 
 ### Evaluation & Benchmarking: evaluation/
 
-Suite of benchmarking scripts comparing server performance against local IsabelleGym 2.0 baseline and qIsabelle.
+Suite of benchmarking scripts comparing server performance against a local `isabelle build` baseline.
 
 **Scripts in evaluation/scripts/:**
 - process.py - Preprocessing: normalize Analysis-style imports to fully qualified HOL-Analysis.<Theory> imports
 - clean_example_dir.py - Remove documentation keywords (text, section, subsection) from theory files
-- eval_smallstep_isabelle-pool-server.py - Local baseline (IsabelleGym 2.0)
 - eval_smallstep_server_client_1_worker_no_reuse.py - Server small-step with fresh session per theory
 - eval_smallstep_server_client_with_reuse.py - Server small-step with pooled session reuse and parallel workers
-- eval_smallstep_qisabelle.py - qIsabelle comparison
 - eval_bigstep_isabelle_build.py - Local isabelle build baseline
 - eval_bigstep_server_client_ver.py - Server big-step verification
 - eval_stats.py, theory_splitter.py - Helper modules for stats and theory splitting
@@ -158,7 +150,7 @@ Docker container, Python is the image interpreter at `/usr/local/bin/python`
 (invoke with `docker exec isabelle-pool-server python ...`), not a conda env.
 
 ```bash
-# Create and activate venv
+# On the maintainer's host: conda activate IsabelleGym (see above). Elsewhere, a venv:
 python -m venv .venv
 source .venv/bin/activate  # or .venv\Scripts\activate on Windows
 
@@ -191,7 +183,7 @@ isort server client mcp_servers evaluation   # Sort imports (profile=black)
 mypy server client mcp_servers evaluation    # Type check (strict=true, disable import-untyped)
 ```
 
-**Tests** (`tests/`, ~380 unit tests, no Isabelle needed — they stub the backend/HTTP layer;
+**Tests** (`tests/`, unit tests, no Isabelle needed — they stub the backend/HTTP layer;
 run from the repo root, on the host with `conda run -n IsabelleGym pytest` or inside the
 container with `docker exec isabelle-pool-server python -m pytest` — the image ships the runtime
 and `mcp` dependencies only, so run `docker exec isabelle-pool-server pip install pytest` once per
@@ -381,27 +373,17 @@ docker compose up -d prometheus grafana cadvisor
 Config lives under `deploy/monitoring/` (prometheus.yml, Grafana datasource + dashboard
 provisioning). `docker-compose.yml` also sets `mem_limit: 14g` on `isabelle-pool-server` so the
 memory admission gate has a real cgroup ceiling and cAdvisor can report OOM events.
-Note: the compose service runs `bash`; start the server manually (`python -m
-server.app.main`) or Prometheus targets show DOWN until it is up.
 
 ### Evaluation Workflow
 
 One-time setup:
 ```bash
 cd /path/to/Isabelle-Pool-Server
-source .venv/bin/activate
+conda activate IsabelleGym   # or your venv
 export PYTHONPATH="$PWD:${PYTHONPATH:-}"
 mkdir -p evaluation/results
 CORPUS="evaluation/HOL_corpus/Examples/processed"  # Small example corpus
 OUT="evaluation/results"
-```
-
-Small-step baseline (local):
-```bash
-python -m evaluation.scripts.eval_smallstep_isabelle-pool-server \
-  --repo-root . \
-  --corpus "$CORPUS" \
-  --output "$OUT/smallstep_isabelle_pool_server_aligned.json"
 ```
 
 Small-step server (session reuse, parallel workers):
@@ -453,7 +435,7 @@ The server maintains a pool of warm Isabelle sessions. Idle sessions (older than
 - **Big-step** (verify_bigstep_text): Batch verification via isabelle build, no session reuse, good for whole-theory checking and parallelization.
 
 ### Sledgehammer Integration
-Sledgehammer is exposed end-to-end as a small-step automation primitive: the `isabelle_pool_server_sledgehammer` Query_Operation in server/repl/src/ml/REPL.ML runs Isabelle's sledgehammer as a PIDE overlay on a host command (Overlay_Queries.overlay_query in overlay_registry.scala; the Isabelle-level timeout + 15 s, then the overlay is removed), Backend_Probes.sledgehammer hosts it on the document's last command (the LSP-like sledgehammer_at hosts it on the command at a given line — same operation), and the FastAPI endpoint POST /api/v1/sessions/{session_id}/sledgehammer (routes/automation.py, schemas SledgehammerRequest/SledgehammerResponse) runs it on the current proof goal under a lease. Outside a proof it returns no suggestions. No text edit is made, so nothing can leak into the proof script. `success` (and `found` of `/sledgehammer_at`) is true only for a `Try this:` line; both carry `outcome`/`method` from success_checker.classify_sledgehammer. The server-side **fill_sorries job** (merged 2026-10-21 from impl-de-sorry) builds on the same mechanism: the `isabelle_pool_server_sledgehammer_fill` Query_Operation (max_proofs, optional prover list, a `subgoals=N` line) hosted on a command by chunk-report index (Document_Utils.sledgehammer_at_command_json, SessionFillMixin in services/session_memory.py); services/fill_sorries.py runs it sequentially on every `sorry` of a submitted text, patches the proof, reports an ETA, and is started/polled/cancelled via routes/fill.py; services/sledgehammer_slots.py is the one tier-aware counter for interactive sledgehammers and fill steps (`ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER` at tier ok, 1 at warning, 0 at critical — jobs park, interactive calls are refused); services/atp_attribution.py walks the gateway JVM's descendants (the solvers run in their own sessions under `bash_process`) and attributes their RSS to the session whose step runs (`sledgehammer_mb` / `_peak_mb` / `_shared_with` in `GET /api/v1/memory`). The LSP MCP exposes it as `isabelle_fill_sorries` / `isabelle_fill_status` / `isabelle_fill_cancel`. NOTE: the Query_Operation registrations are intentionally at the top level of REPL.ML, outside the `Repl` struct (the struct only holds the extraction functions); see commit ca73379 for the original placement conflict.
+Sledgehammer is exposed end-to-end as a small-step automation primitive: the `isabelle_pool_server_sledgehammer` Query_Operation in server/repl/src/ml/REPL.ML runs Isabelle's sledgehammer as a PIDE overlay on a host command (Overlay_Queries.overlay_query in overlay_registry.scala; the Isabelle-level timeout + 15 s, then the overlay is removed), Backend_Probes.sledgehammer hosts it on the document's last command (the LSP-like sledgehammer_at hosts it on the command at a given line — same operation), and the FastAPI endpoint POST /api/v1/sessions/{session_id}/sledgehammer (routes/automation.py, schemas SledgehammerRequest/SledgehammerResponse) runs it on the current proof goal under a lease. Outside a proof it returns no suggestions. No text edit is made, so nothing can leak into the proof script. `success` (and `found` of `/sledgehammer_at`) is true only for a `Try this:` line; both carry `outcome`/`method` from success_checker.classify_sledgehammer. The server-side **fill_sorries job** builds on the same mechanism: the `isabelle_pool_server_sledgehammer_fill` Query_Operation (max_proofs, optional prover list, a `subgoals=N` line) hosted on a command by chunk-report index (Document_Utils.sledgehammer_at_command_json, SessionFillMixin in services/session_memory.py); services/fill_sorries.py runs it sequentially on every `sorry` of a submitted text, patches the proof, reports an ETA, and is started/polled/cancelled via routes/fill.py; services/sledgehammer_slots.py is the one tier-aware counter for interactive sledgehammers and fill steps (`ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER` at tier ok, 1 at warning, 0 at critical — jobs park, interactive calls are refused); services/atp_attribution.py walks the gateway JVM's descendants (the solvers run in their own sessions under `bash_process`) and attributes their RSS to the session whose step runs (`sledgehammer_mb` / `_peak_mb` / `_shared_with` in `GET /api/v1/memory`). The LSP MCP exposes it as `isabelle_fill_sorries` / `isabelle_fill_status` / `isabelle_fill_cancel`. NOTE: the Query_Operation registrations are intentionally at the top level of REPL.ML, outside the `Repl` struct (the struct only holds the extraction functions).
 
 ### Caching (Optional)
 Session caching can be enabled to reuse initialized sessions for the same import dependencies. By default disabled to avoid stale state issues.
@@ -483,8 +465,8 @@ Session caching can be enabled to reuse initialized sessions for the same import
 
 ```
 repo_root/
-├── server/repl/                   # Scala/ML backend with Py4J gateway (Isabelle component; moved under server/ 2026-09-27)
-│   ├── src/main/scala/repl/       # Core backend (17 .scala files)
+├── server/repl/                   # Scala/ML backend with Py4J gateway (Isabelle component)
+│   ├── src/main/scala/repl/       # Core backend
 │   ├── src/ml/REPL.ML             # ML-side Query_Operations (goals/facts/state/sledgehammer) for the overlay queries
 │   ├── src/ml/Attempt.ML          # Query_Operation isabelle_pool_server_attempt (multi_attempt candidates)
 │   ├── src/python/                # Python wrappers for gateway
