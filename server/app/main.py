@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from prometheus_fastapi_instrumentator import Instrumentator
 
 from server.app.api.v1.router import router as api_router
-from server.app.core import metrics
+from server.app.core import metrics, request_timing
 from server.app.core.config import API, Logging, Memory, Server
 from server.app.core.logging import get_logger, reset_logging_context, set_logging_context, setup_logging
 from server.app.errors import (
@@ -46,6 +46,8 @@ async def lifespan(app: FastAPI):
     sm = SessionManager()  # uses Server.IDLE_TIMEOUT_SECONDS, DEFAULT_POOL_SIZE, INITIAL_SESSIONS from config
     guard = None
     try:
+        # Default executor that times every to_thread job per request (core/request_timing.py).
+        asyncio.get_running_loop().set_default_executor(request_timing.TimedExecutor())
         # cgroup scopes (D3/D4): decided before the gateway JVM starts (it reads the policy)
         await asyncio.to_thread(cgroup_scope.init)
         await sm.startup()
@@ -108,6 +110,7 @@ async def request_logging_middleware(request: Request, call_next):
     request_id = request.headers.get(Logging.REQUEST_HEADER_NAME) or uuid.uuid4().hex[:12]
     token = set_logging_context(request_id=request_id)
     request.state.request_id = request_id
+    timing, timing_token = request_timing.begin()
     start = time.time()
 
     logger.info("request started %s %s", request.method, request.url.path)
@@ -122,11 +125,14 @@ async def request_logging_middleware(request: Request, call_next):
             request.url.path,
             duration_ms,
         )
+        _write_request_record(request, request_id, start, duration_ms, 500, timing)
+        request_timing.end(timing_token)
         reset_logging_context(token)
         raise
 
     duration_ms = round((time.time() - start) * 1000, 2)
     response.headers[Logging.REQUEST_HEADER_NAME] = request_id
+    response.headers[request_timing.DURATION_HEADER] = str(duration_ms)
     # Memory tier on EVERY response (cached by the monitor; no file reads here),
     # so clients can remind their agents without polling — owner decision D3.
     response.headers["X-Memory-State"] = _memory_state(request)
@@ -137,8 +143,30 @@ async def request_logging_middleware(request: Request, call_next):
         response.status_code,
         duration_ms,
     )
+    _write_request_record(request, request_id, start, duration_ms, response.status_code, timing)
+    request_timing.end(timing_token)
     reset_logging_context(token)
     return response
+
+
+def _write_request_record(
+    request: Request, request_id: str, start: float, duration_ms: float, status: int,
+    timing: request_timing.RequestTiming,
+) -> None:
+    """One line of the request log (core/request_timing.py)."""
+    record = {
+        "ts": round(start, 3),
+        "request_id": request_id,
+        "client_id": request.headers.get(request_timing.CLIENT_ID_HEADER),
+        "call_id": request.headers.get(request_timing.CALL_ID_HEADER),
+        "tool": request.headers.get(request_timing.TOOL_HEADER),
+        "method": request.method,
+        "path": request.url.path,
+        "status": status,
+        "total_ms": duration_ms,
+        **timing.snapshot(),
+    }
+    request_timing.write(record)
 
 
 def _memory_state(request: Request) -> str:

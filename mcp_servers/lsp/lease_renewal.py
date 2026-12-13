@@ -14,6 +14,8 @@ import asyncio
 import logging
 from typing import Any
 
+from client.call_trace import detach_call
+
 from .config import Config
 
 logger = logging.getLogger(__name__)
@@ -50,6 +52,7 @@ async def renew_all(pool: Any) -> int:
 
 
 async def _run(pool: Any) -> None:
+    detach_call()  # renewals belong to no tool call (client/call_trace.py)
     while Config.LEASE_RENEW_S > 0:
         await asyncio.sleep(Config.LEASE_RENEW_S)
         try:

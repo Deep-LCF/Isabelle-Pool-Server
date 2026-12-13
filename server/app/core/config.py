@@ -288,5 +288,12 @@ class Logging:
         "on",
     }
     REQUEST_HEADER_NAME: Final = os.getenv("ISABELLE_SERVER_REQUEST_ID_HEADER", "X-Request-ID")
+    # Request log (core/request_timing.py): one JSON line per HTTP request with its timing and
+    # the client's X-Client-Id / X-Call-Id. Relative paths are under LOG_DIR; empty = off.
+    REQUEST_LOG: Final = os.getenv("ISABELLE_SERVER_REQUEST_LOG", "requests.jsonl")
+    REQUEST_LOG_MAX_BYTES: Final = int(
+        os.getenv("ISABELLE_SERVER_REQUEST_LOG_MAX_BYTES", str(100 * 1024 * 1024))
+    )
+    REQUEST_LOG_BACKUP_COUNT: Final = int(os.getenv("ISABELLE_SERVER_REQUEST_LOG_BACKUP_COUNT", "10"))
     COMMAND_PREVIEW_CHARS: Final = int(os.getenv("ISABELLE_SERVER_COMMAND_PREVIEW_CHARS", "120"))
     THEORY_PREVIEW_CHARS: Final = int(os.getenv("ISABELLE_SERVER_THEORY_PREVIEW_CHARS", "160"))

@@ -11,10 +11,18 @@ logger for the duration of every test.
 from __future__ import annotations
 
 import logging
+import os
 
 import pytest
 
-from server.app.core.logging import BASE_LOGGER_NAME
+# The request log (server/app/core/request_timing.py) stays off in tests unless a test turns it
+# on: TestClient requests would otherwise append to ./logs/requests.jsonl. Set before the
+# server's config is imported.
+os.environ.setdefault("ISABELLE_SERVER_REQUEST_LOG", "")
+# Likewise the MCP call log (mcp_servers/common/call_log.py), on by default in <repo>/logs.
+os.environ.setdefault("ISABELLE_MCP_CALL_LOG", "")
+
+from server.app.core.logging import BASE_LOGGER_NAME  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

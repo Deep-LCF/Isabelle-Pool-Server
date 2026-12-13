@@ -328,6 +328,9 @@ ISABELLE_SERVER_LOG_DIR=logs       # Log directory (default logs/)
 ISABELLE_SERVER_LOG_FILE=server.log # Log file (default server.log)
 ISABELLE_SERVER_MAX_LOG_SIZE_BYTES=10485760  # Rotating log size (default 10MB)
 ISABELLE_SERVER_LOG_BACKUP_COUNT=5 # Rotating log backups (default 5)
+ISABELLE_SERVER_REQUEST_LOG=requests.jsonl  # Per-request timing log, JSON lines (under LOG_DIR; empty = off)
+ISABELLE_SERVER_REQUEST_LOG_MAX_BYTES=104857600  # its rotation size (default 100MB)
+ISABELLE_SERVER_REQUEST_LOG_BACKUP_COUNT=10        # its rotated files (default 10)
 ```
 
 Example: start with smaller pool for testing:
