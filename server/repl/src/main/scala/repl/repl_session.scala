@@ -202,7 +202,8 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
       val loaded = nodes.domain.exists(n => (n == node || n.theory == node.theory) && nodes(n).commands.nonEmpty)
       if (loaded)
         error(s"Theory ${node.theory} is already loaded in the prover this task group shares " +
-          "(another open file imports it): open files of a group must not import each other")
+          "(another open file has this theory name or imports it): the open files of a group need " +
+          "distinct theory names and must not import each other")
     }
     session_manager.claim_theory(session_data.id, node.theory, node, this).foreach(msg => error(msg))
   }
