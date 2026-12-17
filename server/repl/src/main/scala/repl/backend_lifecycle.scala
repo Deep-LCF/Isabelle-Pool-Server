@@ -49,7 +49,11 @@ trait Backend_Lifecycle { this: ReplBackend =>
    *  session recovery. */
   def reset(): Repl_Result = build_result {
     forget_ml_pid()  // the process the memory probe saw is about to stop
-    if (session_manager_instance.get_cache_status().contains("Enabled: true")) {
+    if (session_manager_instance.shared) {
+      // one prover for the task group: clear this backend's nodes, keep the prover
+      repl_session.release_shared()
+      repl_session = new Repl_Session(session_manager_instance, initial_thys, field, session_dirs)
+    } else if (session_manager_instance.get_cache_status().contains("Enabled: true")) {
       // with cache
       repl_session.stop_with_cache()
       repl_session = new Repl_Session(session_manager_instance, initial_thys, field, session_dirs)
@@ -67,7 +71,18 @@ trait Backend_Lifecycle { this: ReplBackend =>
    *  own thread): the worker may be blocked in a call that outlived its
    *  request, and Session_Manager.shutdown is idempotent and thread-safe. */
   def exit(): Unit =
-    session_manager_instance.shutdown()
+    group_tag match {
+      case Some(tag) =>
+        // shared prover: give back this backend's nodes; the group's last backend stops it
+        try release_shared_nodes()
+        finally ReplBackendGateway.release_member(tag)
+      case None => session_manager_instance.shutdown()
+    }
+
+  /** Shared prover: cancel this backend's candidates and clear its nodes (idempotent). */
+  private[repl] def release_shared_nodes(): Unit =
+    try { cancel_attempts("closed"); () }
+    finally repl_session.release_shared()
 
   // validate session
   /** Liveness check: true if the underlying Isabelle session still responds. */

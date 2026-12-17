@@ -12,7 +12,8 @@ import scala.collection.mutable
  *  both MCP workflows. */
 case class Session_Data(id: UUID.T, session: Headless.Session)
 
-class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_cache_size: Int = 10) {
+class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_cache_size: Int = 10,
+    val shared: Boolean = false) {
   private val (server_info, server) = Server_Utils.start_server()
   private val running_sessions: Synchronized[mutable.Set[UUID.T]] =
     Synchronized(mutable.Set.empty)
@@ -161,6 +162,7 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
 
 
   def release_session(session_data: Session_Data, theories: List[String]): Unit = {
+    if (shared) return  // the shared session lives as long as the manager
     decrement_session_ref(session_data.id)
     
     val current_refs = session_refs.value.getOrElse(session_data.id, 0)
@@ -264,12 +266,79 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
   def get_new_session(initial_thys: List[String], field: String = "HOL", dirs: List[String] = Nil): Session_Data = {
     // dirs (heap sessions) bypass the cache: the cache key is theories-only,
     // and heap sessions are identified by their field+dirs (heap name + ROOT dir).
-    if (enable_cache && dirs.isEmpty) {
+    if (shared) {
+      get_shared_session(initial_thys, field, dirs)
+    } else if (enable_cache && dirs.isEmpty) {
       get_session_with_cache(initial_thys, field)
     } else {
       create_new_session_internal(initial_thys, field, dirs)
     }
   }
+
+  /* Shared mode (one prover per task group; repl_backend_gateway.scala, "Groups").
+
+     Every backend of the group gets the SAME Isabelle session for (field, dirs): one
+     prover, one PIDE document. Each backend keeps its own nodes (Repl_Session), loads its
+     own wrapper theory into the session (`use_theories`, quick when already loaded) and
+     clears its nodes when it resets or exits (Repl_Session.release_shared). The session
+     is stopped only with the manager (the group's last backend exits) or replaced when
+     its prover is gone (killed at its memory limit): the next backend that asks starts
+     a new one. */
+
+  private val shared_lock = new Object
+  private var shared_sessions: Map[(String, List[String]), Session_Data] = Map.empty
+
+  private def get_shared_session(initial_thys: List[String], field: String, dirs: List[String]): Session_Data = {
+    val key = (field, dirs)
+    val session_data = shared_lock.synchronized {
+      shared_sessions.get(key) match {
+        case Some(sd) if sd.session.is_ready => sd
+        case old =>
+          old.foreach { sd =>
+            Output.warning(s"Shared session ${sd.id} is ${sd.session.phase}: starting a new one")
+            forget_claims(sd.id)
+            remove_session_async(sd.id)
+          }
+          val sd = create_new_session_internal(Nil, field, dirs)
+          shared_sessions += key -> sd
+          sd
+      }
+    }
+    if (initial_thys.nonEmpty) session_data.session.use_theories(initial_thys)
+    session_data
+  }
+
+  /** Theory names (and their nodes) of a shared session, each owned by one Repl_Session:
+   *  two backends must not edit the same node (one file per backend, distinct names). */
+  private val claims: Synchronized[Map[(UUID.T, String), (AnyRef, Document.Node.Name)]] =
+    Synchronized(Map.empty)
+
+  /** Claim `theory` (node `node`) of session `id` for `owner`. Some(error text) when
+   *  another owner holds that theory name or that node. */
+  def claim_theory(id: UUID.T, theory: String, node: Document.Node.Name, owner: AnyRef): Option[String] =
+    claims.change_result { map =>
+      map.collectFirst {
+        case ((i, t), (o, n)) if i == id && (o ne owner) && (t == theory || n == node) => t
+      } match {
+        case Some(t) =>
+          (Some(s"Theory $theory is already open in another session of this task group " +
+            s"(it holds $t in the same prover): every open file and scratch theory of a " +
+            "group needs its own theory name"), map)
+        case None => (None, map + ((id, theory) -> (owner, node)))
+      }
+    }
+
+  /** The theory that another owner holds under the name or node of `name`, if any. */
+  def claimed_elsewhere(id: UUID.T, name: Document.Node.Name, owner: AnyRef): Option[String] =
+    claims.value.collectFirst {
+      case ((i, t), (o, n)) if i == id && (o ne owner) && (t == name.theory || n == name) => t
+    }
+
+  def release_claims(owner: AnyRef): Unit =
+    claims.change(_.filterNot { case (_, (o, _)) => o eq owner })
+
+  private def forget_claims(id: UUID.T): Unit =
+    claims.change(_.filterNot { case ((i, _), _) => i == id })
 
   /** Stop one session and forget it. A session whose stop FAILED stays in
    *  `running_sessions` (and registered with the Isabelle server), so that

@@ -28,13 +28,23 @@ _gateway_lock = threading.Lock()
 logger = get_logger(__name__)
 
 
-def _factory_call(gw, loaded_theories, session_dirs, field: str, tag: Optional[str] = None):
+def shared_group(task_group: Optional[str]) -> Optional[str]:
+    """The group whose prover a new session shares (ISABELLE_SHARED_PROVER_PER_GROUP), or None."""
+    return task_group if Server.SHARED_PROVER_PER_GROUP and task_group else None
+
+
+def _factory_call(gw, loaded_theories, session_dirs, field: str, tag: Optional[str] = None,
+                  group: Optional[str] = None):
     java_list = gw.gateway.jvm.java.util.ArrayList()
     for thy in loaded_theories:
         java_list.add(thy)
     java_dirs = gw.gateway.jvm.java.util.ArrayList()
     for d in session_dirs or []:
         java_dirs.add(d)
+    if tag is not None and group is not None:  # one prover per group (shared_group)
+        return gw.get_repl_backend_grouped(
+            tag, group, Server.SHOW_STATES, Server.MAX_CACHE_SIZE, java_list, field, java_dirs,
+        )
     if tag is not None:  # registered in the JVM before the prover starts (backend_reaper.py)
         return gw.get_repl_backend_tagged(
             tag, Server.SHOW_STATES, Server.ENABLE_CACHE, Server.MAX_CACHE_SIZE,
@@ -86,7 +96,8 @@ class SessionManagerHelpersMixin:
             logger.exception("failed to start REPL gateway")
             raise GatewayUnavailable(f"{where}: failed to start REPL gateway: {e}") from e
 
-    def create_raw_backend(self, loaded_theories, session_dirs, field: str, tag: Optional[str] = None):
+    def create_raw_backend(self, loaded_theories, session_dirs, field: str, tag: Optional[str] = None,
+                           group: Optional[str] = None):
         """The Py4J factory call that starts one session backend (a worker thread).
         With Server.PARALLEL_SESSION_CREATE the gateway lock is held only to read the
         gateway (against a concurrent rebuild), so several sessions start at once;
@@ -94,9 +105,9 @@ class SessionManagerHelpersMixin:
         if Server.PARALLEL_SESSION_CREATE:
             with _gateway_lock:
                 gw = self.gateway
-            return _factory_call(gw, loaded_theories, session_dirs, field, tag)
+            return _factory_call(gw, loaded_theories, session_dirs, field, tag, group)
         with _gateway_lock:
-            return _factory_call(self.gateway, loaded_theories, session_dirs, field, tag)
+            return _factory_call(self.gateway, loaded_theories, session_dirs, field, tag, group)
 
     #: Seconds a functional liveness result is cached, so health probes don't
     #: pay a Py4J round-trip per request.

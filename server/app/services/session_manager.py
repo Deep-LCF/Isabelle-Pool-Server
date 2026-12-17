@@ -24,7 +24,7 @@ from server.app.services.threaded_backend import ThreadedBackend
 from pathlib import Path
 from server.app.services.build_verify import BuildVerifier
 from server.app.services.session_manager_helpers import (
-    SessionManagerHelpersMixin,
+    SessionManagerHelpersMixin, shared_group,
     _gateway_lock,
 )
 
@@ -247,7 +247,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                     # in this worker thread: a synchronous gateway call on the
                     # event loop froze the whole server when the JVM was busy.
                     return self.create_tracked_backend(
-                        tag, loaded_theories, session_dirs, normalized_field
+                        tag, loaded_theories, session_dirs, normalized_field, task_group
                     )
 
                 try:
@@ -293,7 +293,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                     wrapper_theory=wrapper_theory,
                     session_field=normalized_field,
                     backend=backend,
-                    task_group=task_group,
+                    task_group=task_group, shared_group=shared_group(task_group),
                 )
             except Exception as e:
                 try:

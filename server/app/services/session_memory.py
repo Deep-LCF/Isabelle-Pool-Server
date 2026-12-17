@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import time
+import weakref
 from typing import Any, Callable, Dict, Mapping, Optional
 
 from server.app.core.config import Memory, Repl, Timeouts
@@ -295,18 +296,24 @@ class MemoryAwareSession(
     """The session class the manager creates: a plain session + memory facts."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        # the task group whose prover this session shares (ISABELLE_SHARED_PROVER_PER_GROUP)
+        self.shared_group: Optional[str] = kwargs.pop("shared_group", None)
         super().__init__(*args, **kwargs)
         self._init_memory()
+        _OPEN_SESSIONS.add(self)
 
     def close(self) -> None:
         """Close the backend (the JVM stops the prover); then, when the ML pid
         is known and THAT process still runs (the JVM-side stop failed or timed
         out), end its process tree from here: the whole ``bash -> poly`` group
-        that ``bash_process`` started, SIGTERM then SIGKILL."""
+        that ``bash_process`` started, SIGTERM then SIGKILL. A prover that another
+        open session still uses (one prover per task group) is left running."""
         pid, starttime = self.ml_pid, self.ml_starttime
         try:
             super().close()
         finally:
+            if pid is not None and _prover_used_elsewhere(self, pid):
+                pid = None
             # running(): a zombie (ended, not yet collected by its parent) is
             # still listed in /proc but is not a prover left running.
             # Only with a known start time: a bare pid may have been reused by an
@@ -318,6 +325,23 @@ class MemoryAwareSession(
                     "prover pid=%s still ran after the backend closed; ended %d process(es)",
                     pid, len(ended),
                 )
+
+
+# Every MemoryAwareSession not yet garbage-collected: with one prover per task group
+# (ISABELLE_SHARED_PROVER_PER_GROUP) several sessions have the same ML pid.
+_OPEN_SESSIONS: "weakref.WeakSet[MemoryAwareSession]" = weakref.WeakSet()
+
+
+def _prover_used_elsewhere(session: Any, pid: int) -> bool:
+    """True when another session that is not closed runs on the prover ``pid``, or shares
+    the same task group's prover (one prover per task group): its pid may be unknown now."""
+    group = getattr(session, "shared_group", None)
+    return any(
+        other is not session
+        and other.status != SessionStatus.CLOSED and not getattr(other, "_closed", False)
+        and (other.ml_pid == pid or (group is not None and other.shared_group == group))
+        for other in list(_OPEN_SESSIONS)
+    )
 
 
 def _guard_mb(stats: Optional[Dict[str, int]]) -> Optional[float]:

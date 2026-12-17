@@ -171,6 +171,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
   }
 
   def enter_thy(thy_name: String, master_dir: String = ""): Unit = {
+    if (session_manager.shared) claim_shared(thy_name, master_dir)
     if (current_thy_info.isDefined) set_current_required(false)
     val thy_info = session_thys.getOrElse(
       thy_name, {
@@ -183,6 +184,64 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
     thy_info.qualifier = Edit_Utils.document_qualifier(field)
     current_thy_info = Some(thy_info)
     set_current_required(true)
+  }
+
+  /* Shared prover (Session_Manager.shared): the session and its document belong to every
+     backend of the task group; this Repl_Session owns only the nodes it entered. */
+
+  /** Claim the theory for this Repl_Session before entering it; an ERROR (the caller's
+   *  request fails with it) when another backend of the group holds that name or node, or
+   *  when the node already holds text this Repl_Session did not put there (a theory that
+   *  another file of the group imports, loaded from disk). */
+  private def claim_shared(thy_name: String, master_dir: String): Unit = {
+    val dir = if (master_dir.nonEmpty) master_dir else session_thys.get(thy_name).map(_.master_dir).getOrElse("")
+    val node = Document_Utils.thy_node_name(thy_name, dir, Edit_Utils.document_qualifier(field))
+    if (!session_thys.contains(thy_name)) {
+      // stable: the edits of an earlier release_shared of this node are applied
+      val nodes = session.await_stable_snapshot().version.nodes
+      val loaded = nodes.domain.exists(n => (n == node || n.theory == node.theory) && nodes(n).commands.nonEmpty)
+      if (loaded)
+        error(s"Theory ${node.theory} is already loaded in the prover this task group shares " +
+          "(another open file imports it): open files of a group must not import each other")
+    }
+    session_manager.claim_theory(session_data.id, node.theory, node, this).foreach(msg => error(msg))
+  }
+
+  /** Shared mode: an import of this node that another backend of the group holds. */
+  private def import_claimed_elsewhere: Option[Document.Node.Name => Option[String]] =
+    if (!session_manager.shared) None
+    else Some(name => session_manager.claimed_elsewhere(session_data.id, name, this).map(t =>
+      s"Theory ${name.theory} is open in another session of this task group ($t): " +
+        "open files of a group must not import each other"))
+
+  /** Give back this Repl_Session's part of a shared session: remove the text of every node
+   *  it entered and make them not required (so nothing of them runs any more; the same as
+   *  Headless.Theory.purge_edits), forget its overlays and claims. The session and the
+   *  other backends' nodes are untouched. Safe to call twice and on a dead session. */
+  def release_shared(): Unit = {
+    overlays.clear()
+    val names = session_thys.values.toList.map(t =>
+      Document_Utils.thy_node_name(t.name, t.master_dir, t.qualifier)).distinct
+    try {
+      if (names.nonEmpty && session.is_ready) {
+        val edits = names.flatMap { name =>
+          val text = Document_Utils.node_source(session, name)
+          val remove =
+            if (text.isEmpty) Nil
+            else List(name -> Edit_Utils.edit_from_text_edits(Text.Edit.removes(0, text)))
+          remove ::: List(name -> Edit_Utils.set_required_edit(false))
+        }
+        session.update(Document.Blobs.empty, edits)
+      }
+    } catch {
+      case exn: Throwable if !Exn.is_interrupt(exn) =>
+        Output.warning(s"Clearing nodes of a shared session: ${Exn.message(exn)}")
+    } finally {
+      session_manager.release_claims(this)
+      session_thys = Map.empty
+      current_thy_info = None
+      vector_env = None
+    }
   }
 
   private def set_current_required(required: Boolean): Unit = {
@@ -449,7 +508,8 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
                   thy_info,
                   session,
                   current_thy_node_name,
-                  List(helper_thy)
+                  List(helper_thy),
+                  import_claimed_elsewhere
                 )
                 .getOrElse(List())
             else List()

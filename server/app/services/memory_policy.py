@@ -230,11 +230,23 @@ class MemoryPolicyMixin:
 
     @staticmethod
     def rss_totals(sessions: List[Any]) -> Dict[str, float]:
-        """Pool RSS totals in MB, split by lease state (metrics S5)."""
+        """Pool RSS totals in MB, split by lease state (metrics S5). A prover shared by
+        several sessions (ISABELLE_SHARED_PROVER_PER_GROUP) counts once: leased when any
+        of its sessions is leased."""
         leased = unleased = 0
+        by_pid: Dict[int, Tuple[int, bool]] = {}
         for s in sessions:
             rss = getattr(s, "rss_bytes", None) or 0
-            if s.leased:
+            pid = getattr(s, "ml_pid", None)
+            if pid is not None:
+                old_rss, old_leased = by_pid.get(pid, (0, False))
+                by_pid[pid] = (max(old_rss, rss), old_leased or bool(s.leased))
+            elif s.leased:
+                leased += rss
+            else:
+                unleased += rss
+        for rss, is_leased in by_pid.values():
+            if is_leased:
                 leased += rss
             else:
                 unleased += rss
