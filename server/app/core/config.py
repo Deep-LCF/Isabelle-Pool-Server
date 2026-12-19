@@ -23,6 +23,12 @@ class Server:
         "1", "true", "yes", "on",
     }
     MAX_CACHE_SIZE: Final = int(os.getenv("ISABELLE_MAX_CACHE_SIZE", "1"))
+    # One prover per task group (experiment switch, default off): every session created
+    # with a task_group shares one Isabelle process with the other sessions of that group
+    # (each file is its own document node; repl_backend_gateway.scala, "Groups").
+    SHARED_PROVER_PER_GROUP: Final = os.getenv("ISABELLE_SHARED_PROVER_PER_GROUP", "false").lower() in {
+        "1", "true", "yes", "on",
+    }
     # Default true since Stage 2.2: goals_at_line (GET .../goals) REQUIRES state
     # messages, which only exist with show_states on. Trade-off: one state message
     # per command, so small-step output grows; the chunk-centric MCP is

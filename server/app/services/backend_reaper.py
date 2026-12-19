@@ -28,6 +28,7 @@ import threading
 from typing import Any, List, Optional, Set
 
 from server.app.core.logging import get_logger
+from server.app.services.session_manager_helpers import shared_group
 
 logger = get_logger(__name__)
 
@@ -52,11 +53,14 @@ class BackendReaperMixin:
         with self._lock:
             self._creating_tags.discard(tag)
 
-    def create_tracked_backend(self, tag: str, loaded_theories, session_dirs, field: str):
+    def create_tracked_backend(self, tag: str, loaded_theories, session_dirs, field: str,
+                               task_group: Optional[str] = None):
         """Worker-thread body of a session creation: the tagged factory call. When
         the server gave up on this creation meanwhile (``abandon_backend``), the
-        backend that arrives late is exited here and the call fails."""
-        raw = self.create_raw_backend(loaded_theories, session_dirs, field, tag=tag)
+        backend that arrives late is exited here and the call fails. With
+        ISABELLE_SHARED_PROVER_PER_GROUP the backend shares its task group's prover."""
+        raw = self.create_raw_backend(loaded_theories, session_dirs, field, tag=tag,
+                                      group=shared_group(task_group))
         with self._lock:
             abandoned = tag not in self._creating_tags
         if abandoned:

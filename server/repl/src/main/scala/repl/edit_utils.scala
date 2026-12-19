@@ -177,11 +177,19 @@ object Edit_Utils {
       session: Headless.Session,
       all_import_names: List[String],
       master_dir: String,
-      qualifier: String = Sessions.DRAFT
+      qualifier: String = Sessions.DRAFT,
+      import_forbidden: Option[Document.Node.Name => Option[String]] = None
   ): Boolean =
     all_import_names.forall { local_import_name =>
       val error_msg = s"Failed to import theory: $local_import_name"
-      val import_successful =
+      // Shared prover: loading the import from disk would overwrite the node another
+      // backend of the group edits (Repl_Session.import_claimed_elsewhere).
+      val forbidden = import_forbidden.flatMap { f =>
+        try f(session.resources.import_name(qualifier, master_dir, local_import_name))
+        catch { case ERROR(_) => None }
+      }
+      forbidden.foreach(msg => Repl_Output.add_error(s"$error_msg\n$msg"))
+      forbidden.isEmpty && {
         try {
           val result = session.use_theories(
             List(local_import_name), qualifier = qualifier, master_dir = master_dir)
@@ -192,14 +200,15 @@ object Edit_Utils {
             Repl_Output.add_error(s"$error_msg\n${e.getMessage}")
             false
         }
-      import_successful
+      }
     }
 
   def get_thy_header_edits(
       thy_info: Thy_Info,
       session: Headless.Session,
       node_name: Document.Node.Name,
-      additional_imports_to_emulate: List[String] = Nil
+      additional_imports_to_emulate: List[String] = Nil,
+      import_forbidden: Option[Document.Node.Name => Option[String]] = None
   ): Option[List[Edit]] =
     Thy_Parsing.extract_thy_header_from_tokens(thy_info.accumulated_thy_header_tokens) match {
       case None =>
@@ -209,7 +218,8 @@ object Edit_Utils {
           session,
           thy_header.imports.map(_._1),
           thy_info.master_dir,
-          thy_info.qualifier
+          thy_info.qualifier,
+          import_forbidden
         )
         if (!all_imports_successful) return None
 

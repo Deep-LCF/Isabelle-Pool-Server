@@ -23,6 +23,7 @@ from ..common import dump_json as _j
 from ..common import translate_http_error
 from .config import Config
 from .reminders import add_reminder
+from .scratch_names import rename_header, scratch_name
 from .pool import field_for, header_fields, header_text
 
 from .attempt_tools import isabelle_multi_attempt  # noqa: F401  (registers it on `mcp`)
@@ -377,10 +378,10 @@ async def isabelle_run_code(
         async with pool.scratch_session(key) as (sid, lease):
             if chunk.lstrip().startswith("theory"):
                 result = await c.load_document(
-                    sid, chunk, report=True, timeout=budget, lease_id=lease)
+                    sid, rename_header(chunk, sid), report=True, timeout=budget, lease_id=lease)
             else:
                 result = await c.load_document(
-                    sid, chunk, thy_name="Scratch", imports=imports or ["Main"],
+                    sid, chunk, thy_name=scratch_name("Scratch", sid), imports=imports or ["Main"],
                     report=True, timeout=budget, lease_id=lease)
         rep = result.get("report") or {}
         bad = [

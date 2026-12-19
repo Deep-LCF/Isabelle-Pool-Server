@@ -26,6 +26,9 @@ class Config:
     # (POST /api/v1/select_field, server/app/services/image_select.py).
     SELECT_FIELD: bool = env_bool(_P, "SELECT_FIELD", True)
     DEFAULT_TASK_GROUP: str = env_str(_P, "TASK_GROUP", "default")
+    # The server runs one prover per task group (its ISABELLE_SHARED_PROVER_PER_GROUP): scratch
+    # theories get names unique to their session (scratch_names.py). Set both together.
+    SHARED_PROVER: bool = env_bool(_P, "SHARED_PROVER", False)
 
     # httpx timeout for the underlying client. Longer than every wait the server does inside a
     # request (its session start budget, ISABELLE_SESSION_CREATE_TIMEOUT, is 600 s), so the

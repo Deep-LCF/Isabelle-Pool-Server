@@ -75,6 +75,8 @@ def _session_inputs(request, heap_pool):
         # sessions started with other directories resolve other sessions: never pooled together
         digest = hashlib.sha1("\n".join(sorted(extra_dirs)).encode()).hexdigest()[:16]
         dependency_extra = f"{dependency_extra}|dirs:{digest}" if dependency_extra else f"dirs:{digest}"
+    if Server.SHARED_PROVER_PER_GROUP:  # a session runs on its group's prover: reused within it only
+        dependency_extra = f"{dependency_extra}|group:{task_group}" if dependency_extra else f"group:{task_group}"
     return theories, field, task_group, session_dirs, dependency_extra
 
 

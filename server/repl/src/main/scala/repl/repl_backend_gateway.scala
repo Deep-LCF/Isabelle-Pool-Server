@@ -115,6 +115,85 @@ object ReplBackendGateway {
   def get_repl_backend_tagged(tag: String, show_states: Boolean, enable_cache: Boolean, max_cache_size: Int, initial_thys: java.util.List[String], field: String, session_dirs: java.util.List[String]): ReplBackend =
     make_backend(Some(tag), show_states, enable_cache, max_cache_size, initial_thys, field, session_dirs)
 
+  /* Groups: one prover per task group (ISABELLE_SHARED_PROVER_PER_GROUP, Python side).
+
+     A grouped backend is tagged like any other, but its Session_Manager belongs to its
+     group: every backend of the group gets the same shared-mode manager, hence the same
+     Isabelle session (one poly process) per (field, dirs), and works on its own document
+     nodes. A member leaves the group by exit(), close_backend or the reaper
+     (release_member, idempotent): its nodes are cleared, and the group's last member stops
+     the manager, i.e. the prover. */
+
+  private final class Group(val manager: Session_Manager) { var members: Set[String] = Set.empty }
+  private val groups = scala.collection.mutable.Map.empty[String, Group]
+  private val member_group = scala.collection.mutable.Map.empty[String, String]   // tag -> group
+  private val member_backend = scala.collection.mutable.Map.empty[String, ReplBackend]
+
+  def get_repl_backend_grouped(tag: String, group: String, show_states: Boolean, max_cache_size: Int, initial_thys: java.util.List[String], field: String, session_dirs: java.util.List[String]): ReplBackend = {
+    val manager = registry_lock.synchronized {
+      val g = groups.get(group).filter(!_.manager.is_closed).getOrElse {
+        val g = new Group(new Session_Manager(show_states, false, max_cache_size, shared = true))
+        groups(group) = g
+        g
+      }
+      g.members += tag
+      member_group(tag) = group
+      registry_seq += 1
+      registry.put(tag, (registry_seq, g.manager))
+      g.manager
+    }
+    try {
+      val backend = new ReplBackend(show_states, false, max_cache_size, initial_thys.asScala.toList,
+        Some(manager), field, session_dirs.asScala.toList, group_tag = Some(tag))
+      val still_member = registry_lock.synchronized {
+        val member = member_group.contains(tag)
+        if (member) member_backend(tag) = backend
+        member
+      }
+      // released while it started (close_backend): give its nodes back at once
+      if (!still_member) backend.release_shared_nodes()
+      backend
+    } catch {
+      case exn: Throwable =>
+        release_member(tag)
+        throw exn
+    }
+  }
+
+  /** Remove `tag` from its group: clear its backend's nodes; stop the group's manager when
+   *  it was the last member. False when `tag` is no group member (any more). */
+  def release_member(tag: String): Boolean = {
+    val released = registry_lock.synchronized {
+      member_group.remove(tag).map { group =>
+        registry.remove(tag)
+        val backend = member_backend.remove(tag)
+        val last = groups.get(group).flatMap { g =>
+          g.members -= tag
+          if (g.members.isEmpty) { groups.remove(group); Some(g.manager) } else None
+        }
+        (backend, last)
+      }
+    }
+    released.foreach { case (backend, last) =>
+      try backend.foreach(_.release_shared_nodes())
+      catch { case e: Throwable => Output.error_message(s"Error releasing backend $tag: ${Exn.message(e)}") }
+      finally last.foreach(_.shutdown())
+    }
+    released.isDefined
+  }
+
+  private def is_member(tag: String): Boolean = registry_lock.synchronized(member_group.contains(tag))
+
+  private def release_member_async(tag: String): Unit =
+    Isabelle_Thread.fork(name = "release_member") {
+      try release_member(tag)
+      catch { case e: Throwable => Output.error_message(s"Error releasing backend $tag: ${Exn.message(e)}") }
+    }
+
+  /** Members per group (diagnostics, tests). */
+  def group_members(): java.util.Map[String, java.util.List[String]] =
+    registry_lock.synchronized(groups.map { case (g, grp) => g -> grp.members.toList.sorted.asJava }.toMap).asJava
+
   private def stop_manager_async(manager: Session_Manager): Unit =
     Isabelle_Thread.fork(name = "reap_backend") {
       try manager.shutdown()
@@ -126,7 +205,8 @@ object ReplBackendGateway {
   /** Stop the backend tagged `tag` (also one still starting) in the background.
    *  False when no such backend is registered. */
   def close_backend(tag: String): Boolean =
-    registry_lock.synchronized(registry.remove(tag)) match {
+    if (is_member(tag)) { release_member_async(tag); true }
+    else registry_lock.synchronized(registry.remove(tag)) match {
       case Some((_, manager)) => stop_manager_async(manager); true
       case None => false
     }
@@ -148,7 +228,7 @@ object ReplBackendGateway {
       victims.foreach { case (t, _) => registry.remove(t) }
       victims
     }
-    reaped.foreach { case (_, m) => stop_manager_async(m) }
+    reaped.foreach { case (t, m) => if (is_member(t)) release_member_async(t) else stop_manager_async(m) }
     reaped.map(_._1).asJava
   }
 

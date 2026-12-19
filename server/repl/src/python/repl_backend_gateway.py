@@ -402,6 +402,24 @@ class ReplBackendGatewayProcess:
             initial_thys, field, session_dirs,
         )
 
+    # One prover per task group (ISABELLE_SHARED_PROVER_PER_GROUP; repl_backend_gateway.scala,
+    # "Groups"): a tagged backend that shares its group's Isabelle session.
+    def get_repl_backend_grouped(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self,
+        tag: str,
+        group: str,
+        show_states: bool,
+        max_cache_size: int,
+        initial_thys: "py4j.java_collections.JavaList[str]",
+        field: str,
+        session_dirs: "py4j.java_collections.JavaList[str]",
+    ) -> ReplBackend:
+        return self._poll_gateway(
+            "get_repl_backend_grouped",
+            tag, group, show_states, max_cache_size,
+            initial_thys, field, session_dirs,
+        )
+
     def close_backend(self, tag: str) -> bool:
         """Stop (in the JVM, in the background) the backend tagged ``tag``."""
         return bool(self.gateway.jvm.repl.ReplBackendGateway.close_backend(tag))

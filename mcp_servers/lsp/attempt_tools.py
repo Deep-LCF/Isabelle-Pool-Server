@@ -31,6 +31,7 @@ from ..common import translate_http_error
 from .config import Config
 from .pool import attempt_prefix, file_context, master_dir_of
 from .reminders import add_reminder
+from .scratch_names import rename_header
 from .server import TOOLS, _bound_synced, pool, synced_tool
 from .verdict import candidate_verdict
 
@@ -135,7 +136,7 @@ async def _on_scratch(binding: Any, text: str, line: int, candidates: List[str],
                 # — see LspPool.scratch_session (Bug 17 / audit MCP-1).
                 async with pool.scratch_session(key) as (sid, lease):
                     rep_result = await c.load_document(
-                        sid, prefix + candidate, report=True,
+                        sid, rename_header(prefix, sid) + candidate, report=True,
                         timeout=budget, lease_id=lease, master_dir=master_dir)
                     rep = rep_result.get("report") or {}
                     subgoals = None
