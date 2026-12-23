@@ -263,11 +263,11 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
     Session_Data(session_id, session)
   }
   
-  def get_new_session(initial_thys: List[String], field: String = "HOL", dirs: List[String] = Nil): Session_Data = {
+  def get_new_session(initial_thys: List[String], field: String = "HOL", dirs: List[String] = Nil, user: AnyRef = new Object): Session_Data = {
     // dirs (heap sessions) bypass the cache: the cache key is theories-only,
     // and heap sessions are identified by their field+dirs (heap name + ROOT dir).
     if (shared) {
-      get_shared_session(initial_thys, field, dirs)
+      get_shared_session(initial_thys, field, dirs, user)
     } else if (enable_cache && dirs.isEmpty) {
       get_session_with_cache(initial_thys, field)
     } else {
@@ -283,26 +283,64 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
      clears its nodes when it resets or exits (Repl_Session.release_shared). The session
      is stopped only with the manager (the group's last backend exits) or replaced when
      its prover is gone (killed at its memory limit): the next backend that asks starts
-     a new one. */
+     a new one. Likewise when the image `field` was rebuilt since: the backends that
+     work on the old prover keep it, and it is stopped when the last of them lets go. */
 
   private val shared_lock = new Object
-  private var shared_sessions: Map[(String, List[String]), Session_Data] = Map.empty
+  private case class Shared(data: Session_Data, image: String)
+  private var shared_sessions: Map[(String, List[String]), Shared] = Map.empty
+  // users_lock, not shared_lock: letting go must not wait for a prover that is starting
+  private val users_lock = new Object
+  private var shared_users: Map[UUID.T, List[AnyRef]] = Map.empty
+  private var superseded: Set[UUID.T] = Set.empty
 
-  private def get_shared_session(initial_thys: List[String], field: String, dirs: List[String]): Session_Data = {
+  private lazy val image_store: Store = Store(Options.init())
+
+  /** Path, time and size of the image file of session `name` ("" when there is none). */
+  private def image_state(name: String): String =
+    image_store.get_session(name).heap match {
+      case Some(path) => s"${path.implode} ${path.file.lastModified} ${path.file.length}"
+      case None => ""
+    }
+
+  /** Under users_lock: stop the replaced sessions that no backend works on. */
+  private def stop_superseded(): Unit = {
+    val unused = superseded.filter(id => shared_users.getOrElse(id, Nil).isEmpty)
+    superseded --= unused
+    shared_users --= unused
+    unused.foreach { id => forget_claims(id); remove_session_async(id) }
+  }
+
+  private def get_shared_session(
+    initial_thys: List[String], field: String, dirs: List[String], user: AnyRef
+  ): Session_Data = {
     val key = (field, dirs)
     val session_data = shared_lock.synchronized {
-      shared_sessions.get(key) match {
-        case Some(sd) if sd.session.is_ready => sd
+      val image = image_state(field)
+      val sd = shared_sessions.get(key) match {
+        case Some(old) if old.data.session.is_ready && old.image == image => old.data
         case old =>
-          old.foreach { sd =>
-            Output.warning(s"Shared session ${sd.id} is ${sd.session.phase}: starting a new one")
-            forget_claims(sd.id)
-            remove_session_async(sd.id)
+          old.foreach { case Shared(sd, _) =>
+            if (sd.session.is_ready) {
+              Output.writeln(s"Image $field was rebuilt: new shared session instead of ${sd.id}")
+              users_lock.synchronized { superseded += sd.id; stop_superseded() }
+            }
+            else {
+              Output.warning(s"Shared session ${sd.id} is ${sd.session.phase}: starting a new one")
+              forget_claims(sd.id)
+              users_lock.synchronized { shared_users -= sd.id }
+              remove_session_async(sd.id)
+            }
           }
+          shared_sessions -= key
           val sd = create_new_session_internal(Nil, field, dirs)
-          shared_sessions += key -> sd
+          shared_sessions += key -> Shared(sd, if (image.isEmpty) image_state(field) else image)
           sd
       }
+      users_lock.synchronized {
+        shared_users += sd.id -> (user :: shared_users.getOrElse(sd.id, Nil).filterNot(_ eq user))
+      }
+      sd
     }
     if (initial_thys.nonEmpty) session_data.session.use_theories(initial_thys)
     session_data
@@ -334,8 +372,13 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
       case ((i, t), (o, n)) if i == id && (o ne owner) && (t == name.theory || n == name) => t
     }
 
-  def release_claims(owner: AnyRef): Unit =
+  def release_claims(owner: AnyRef): Unit = {
     claims.change(_.filterNot { case (_, (o, _)) => o eq owner })
+    users_lock.synchronized {
+      shared_users = shared_users.map { case (id, users) => id -> users.filterNot(_ eq owner) }
+      stop_superseded()
+    }
+  }
 
   private def forget_claims(id: UUID.T): Unit =
     claims.change(_.filterNot { case ((i, _), _) => i == id })

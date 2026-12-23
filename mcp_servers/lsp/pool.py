@@ -39,7 +39,7 @@ from ..common import (  # noqa: F401  (is_not_found re-exported)
     SessionRegistry,
     is_not_found,
 )
-from . import idle_release, import_watch, lease_renewal, multi_file, stable_hint
+from . import heap_state, idle_release, import_watch, lease_renewal, multi_file, stable_hint
 from .config import Config
 from .sibling_imports import (  # noqa: F401  (re-exported)
     master_dir_of, resolve_sibling_imports, sibling_imports as _sibling_imports,
@@ -85,6 +85,7 @@ class FileBinding:
     import_files: List[str] = field(default_factory=list)
     import_state: Tuple[Any, ...] = ()
     import_digest: str = ""
+    heap_outdated: Optional[Dict[str, Any]] = None  # heap_state.py
     context: Tuple[Any, ...] = ()  # multi_file.py: the session's image and directories
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -132,7 +133,6 @@ class LspPool(GymClientMixin):
         # Without this, every LSP tool call on a non-Main file ran against a
         # session that could not resolve the file's imports ("Undefined type
         # name" after a ~130 s doomed parent-resolution attempt).
-        # An unreadable (but existing) file falls back to the empty-deps key.
         imports: Optional[List[str]] = None
         field: str = field_for(None)
         session_dirs: Tuple[str, ...] = ()
@@ -162,10 +162,7 @@ class LspPool(GymClientMixin):
         # Inheriting it exposed another attempt's proof between acquire and
         # the first sync and cost a full backend reset on that sync anyway —
         # no cheaper than a fresh session (docs/ISSUES.md Bug 21, audit MCP-4).
-        # The label is re-applied on every acquire server-side, so a reused
-        # session shows THIS file in the admin console, not its previous holder.
-        # The field: the server's suggestion for the dotted imports when
-        # Config.FIELD_FROM_IMPORTS is on, else the LSP's default (field_for).
+        # The label is re-applied on every acquire server-side.
         # session_dirs only when the file imports its project's sessions: every other
         # acquire is exactly what it was before (and works with clients without the key).
         extra = {"session_dirs": list(session_dirs)} if session_dirs else {}
@@ -282,6 +279,7 @@ class LspPool(GymClientMixin):
         with open(canon, encoding="utf-8") as f:
             text = f.read()
         async with binding.lock:
+            await heap_state.refresh(self, binding)
             if Config.MULTI_FILE:
                 changed = await multi_file.text_changed(self, binding, text)
             elif binding.import_files:
@@ -395,6 +393,8 @@ class LspPool(GymClientMixin):
         return released
 
     async def _safe_release(self, binding: FileBinding) -> None:
+        if await heap_state.outdated(self, binding):  # never reused: free its prover
+            return await self._safe_destroy(binding)
         self.registry.unregister(binding.session_id)
         try:
             c = await self.client()
@@ -442,8 +442,7 @@ class LspPool(GymClientMixin):
         clear error naming the cap and the wait."""
         async with self._scratch_lock:
             queue = self._scratch.setdefault(key, asyncio.Queue())
-        # A warm one is reused however long it was idle: its lease is renewed
-        # (lease_renewal.py); idle ones are let go on memory pressure instead.
+        # A warm one is reused however long it was idle (lease_renewal.py).
         try:
             sid, lease, _ = queue.get_nowait()
         except asyncio.QueueEmpty:
@@ -516,7 +515,7 @@ class LspPool(GymClientMixin):
         an `except Exception`, which a CancelledError (BaseException) skips — one
         client disconnect mid-attempt lost the slot for the rest of the run
         (Bug 17 / audit MCP-1)."""
-        session_id, lease_id = await self.acquire_scratch(key)
+        session_id, lease_id = await heap_state.fresh_scratch(self, key)
         outcome = "release"
         try:
             yield session_id, lease_id

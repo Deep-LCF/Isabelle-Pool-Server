@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from . import heap_state
 from .header_context import file_context
 
 
@@ -29,11 +30,4 @@ async def follow_header(pool, binding, text: str) -> None:
     _, field_, dirs = await file_context(await pool.client(), text, binding.file_path, None)
     if (field_, tuple(dirs)) == binding.context:
         return
-    fresh = await pool._create_binding(
-        binding.file_path, binding.task_group, None, None, release_old=False)
-    await pool._safe_destroy(binding)
-    for name in ("session_id", "lease_id", "context"):
-        setattr(binding, name, getattr(fresh, name))
-    binding.running_since = {}
-    async with pool._bindings_lock:
-        pool._bindings[binding.file_path] = binding
+    await heap_state.new_session(pool, binding)

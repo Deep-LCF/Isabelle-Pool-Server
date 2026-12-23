@@ -1,5 +1,6 @@
 """POST /api/v1/select_field: the session image to start on so that built theories are reused
-(services/image_select.py)."""
+(services/image_select.py). GET /api/v1/sessions/{id}/heap_changes: files of the session's heap that
+changed since its prover started (services/heap_changes.py)."""
 import asyncio
 from typing import List, Optional
 
@@ -8,7 +9,10 @@ from pydantic import BaseModel, Field, field_validator
 
 from server.app.core.input_guards import validate_project_path
 from server.app.core.logging import get_logger
+from server.app.services.heap_changes import changes
 from server.app.services.image_select import selection
+
+from ..deps import LeasedSession
 
 router = APIRouter(tags=["images"])
 logger = get_logger(__name__)
@@ -43,3 +47,11 @@ async def select_field_endpoint(request: SelectFieldRequest) -> SelectFieldRespo
         logger.info("select_field imports=%s proposed=%s chosen=%s stale=%s",
                     request.imports, request.field, sel["field"], sel["stale"])
     return SelectFieldResponse(**sel)
+
+
+@router.get("/api/v1/sessions/{session_id}/heap_changes")
+async def heap_changes_endpoint(session: LeasedSession):
+    """``changed``: files of the session's heap that were edited since its prover started (the prover
+    still has the old version), each ``{file, session}``; ``rebuilt``: the heap on disk contains the
+    edits, so a new session would have them."""
+    return await asyncio.to_thread(changes, getattr(session, "heap_baseline", None))

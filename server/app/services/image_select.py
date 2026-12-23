@@ -101,8 +101,8 @@ def _stat(path: Path) -> Stat:
     return (st.st_mtime_ns, st.st_size)
 
 
-def _db_inputs(image: Path) -> Optional[Tuple[List[str], List[str]]]:
-    """Source paths (as Isabelle writes them) and input heap names from the build database."""
+def db_sources(image: Path) -> Optional[Tuple[List[Tuple[str, str]], List[str]]]:
+    """(SHA1, source path as Isabelle writes it) and input heap names from the build database."""
     db = image.parent / "log" / f"{image.name}.db"
     if not db.is_file():
         return None
@@ -117,9 +117,15 @@ def _db_inputs(image: Path) -> Optional[Tuple[List[str], List[str]]]:
     if not row:
         return None
     text = [v.decode() if isinstance(v, bytes) else (v or "") for v in row]
-    sources = [ln.split(" ", 1)[1] for ln in text[0].splitlines() if " " in ln]
+    sources = [(ln.split(" ", 1)[0], ln.split(" ", 1)[1]) for ln in text[0].splitlines() if " " in ln]
     inputs = [ln.split()[-1] for ln in text[1].splitlines() if ln.split()]
     return sources, inputs
+
+
+def _db_inputs(image: Path) -> Optional[Tuple[List[str], List[str]]]:
+    """As db_sources, without the digests."""
+    db = db_sources(image)
+    return None if db is None else ([source for _, source in db[0]], db[1])
 
 
 _VAR = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -152,6 +158,10 @@ def _resolve(source: str, env: Dict[str, str]) -> Optional[Path]:
     else:
         return None
     return Path(base) / rest if base else None
+
+
+# for heap_changes.py
+file_stat, resolve_source, settings = _stat, _resolve, _getenv
 
 
 def _catalog_files(dirs: Set[Path]) -> List[Path]:

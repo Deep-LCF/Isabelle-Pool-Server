@@ -350,6 +350,11 @@ Theories of the session image stay static, so heaps (1.13) remain the way to imp
   `Document.cancel_exec` alone can leave it "running" for ever: the scheduler repeats the interrupt,
   which can hit `Command.eval_state` before it reports `Markup.canceled`. This held in the
   single-file mode too.
+- An edit of a theory in the heap has no effect on a running session (Isabelle does not say so). Every
+  check compares the sources of the heap, all layers, with the digests in its build databases
+  (`heap_changes.py`); the result names the changed files (`heap_outdated`). After a rebuild the next
+  check continues on a new session. With one prover per group, a rebuilt image gets a new prover; the
+  old one stops when its last file is gone. This holds in the single-file mode too.
 - **Given up:** checkpoints do not survive a sync (as in the text sync), and a session holds all
   files in memory (17 GB for the 18 theories above).
 

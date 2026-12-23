@@ -121,7 +121,9 @@ async def isabelle_diagnostic_messages(file_path: str, severity: Optional[str] =
     those with errors, unfinished commands or a `sorry` (severity does not filter it). A
     `sorry` in a comment, or in a proof that was not reached, does not count. Automation
     that emits long warnings (such as `crush_base`) makes the full list long: pass
-    severity='error' to read only the errors. """
+    severity='error' to read only the errors.
+    `heap_outdated` names files of the heap that were edited after it was built: those edits are
+    not in effect until the heap is rebuilt."""
     binding, _ = await _bound_synced(file_path)
     rep = binding.last_report or {}
     out = []

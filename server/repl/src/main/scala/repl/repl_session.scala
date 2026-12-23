@@ -29,7 +29,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
   private var current_field: String = field
 
   private var session_data: Session_Data =
-    session_manager.get_new_session(initial_thys, field, session_dirs)
+    session_manager.get_new_session(initial_thys, field, session_dirs, this)
   private var current_thy_info: Option[Thy_Info] = None
 
   private var initial_theories: List[String] = initial_thys
@@ -631,7 +631,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
     }
 
   def reset_with_cache(): Unit = {
-    val new_session_data = session_manager.get_new_session(initial_theories, current_field, session_dirs)
+    val new_session_data = session_manager.get_new_session(initial_theories, current_field, session_dirs, this)
     
     session_thys = Map.empty
     current_thy_info = None

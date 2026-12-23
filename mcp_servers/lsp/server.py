@@ -14,6 +14,7 @@ from typing import Any, Awaitable, Callable, TypeVar
 from mcp.server.fastmcp import FastMCP
 
 from ..common import ToolNames, dump_json, make_guard
+from . import heap_state
 from .config import Config
 from .reminders import reminder
 from .pool import LspPool
@@ -133,7 +134,8 @@ def _attach_still_running(out: Any, file_path: Any) -> Any:
     if binding is not None and not getattr(binding, "heap_note_shown", False):
         note = getattr(binding, "heap_note", None)
     imported = (getattr(binding, "last_report", None) or {}).get("imports") if binding else None
-    if not running and not note and not imported:
+    outdated = getattr(binding, "heap_outdated", None)
+    if not running and not note and not imported and not outdated:
         return out
     try:
         result = json.loads(out)
@@ -144,6 +146,8 @@ def _attach_still_running(out: Any, file_path: Any) -> Any:
     if note:  # the first result after the binding was made: why the open was slow (heap_notes.py)
         result["heap_note"] = note
         binding.heap_note_shown = True
+    if outdated:
+        heap_state.attach(result, outdated)
     if imported:
         _attach_imported_files(result, imported)
     if not running:
