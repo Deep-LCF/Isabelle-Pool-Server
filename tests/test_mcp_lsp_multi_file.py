@@ -148,3 +148,20 @@ def test_a_new_import_keeps_the_session_unless_it_needs_another_image(tmp_path, 
     asyncio.run(pool.sync(b))
     assert b.session_id == "new" and created == [str(f), "destroyed"]
     assert client.loads[-1] == ("new", True)
+
+
+def test_the_reason_of_a_stopped_command_reaches_every_session_that_has_the_file(monkeypatch):
+    from types import SimpleNamespace
+
+    from server.app.services import memory_guard
+
+    monkeypatch.setattr(memory_guard, "_CANCELLED", {})
+    memory_guard._remember(SimpleNamespace(), [{"id": -7, "line": 8}], "step_timeout")
+    other = SimpleNamespace()
+    report = {"commands": [{"id": -7, "line": 8, "status": "failed", "canceled": True, "messages": []}],
+              "imports": [{"file": "/p/B.thy", "errors": [{"id": -7, "line": 8, "text": ""},
+                                                          {"id": -8, "line": 9, "text": "Failed"}]}]}
+    assert memory_guard.annotate_report(other, report, 0.0) == "step_timeout"
+    assert "step time limit" in report["commands"][0]["messages"][0]["text"]
+    texts = [e["text"] for e in report["imports"][0]["errors"]]
+    assert "step time limit" in texts[0] and texts[1] == "Failed"

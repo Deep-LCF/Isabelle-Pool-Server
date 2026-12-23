@@ -240,12 +240,21 @@ def _text() -> str:
         pct=round(Memory.GUARD_HEAP_FRACTION * 100), limit_mb=Memory.ML_MAXHEAP_MB)
 
 
+# PIDE command id -> why it was cancelled, for every session: with one prover per task group, a file
+# can be in the documents of several sessions, and the one that cancelled a command need not be the
+# one that reports it. Ids are unique in the gateway's process. The oldest are dropped.
+_CANCELLED: Dict[int, str] = {}
+_CANCELLED_MAX = 10000
+
+
 def _remember(session: Any, cancelled: List[Dict[str, Any]], kind: str) -> None:
     """Record why the commands (``{id, ...}`` from the backend) were cancelled."""
     reasons = dict(getattr(session, "cancelled_why", None) or {})
     for c in cancelled:
         if c.get("id") is not None:
-            reasons[int(c["id"])] = kind
+            reasons[int(c["id"])] = _CANCELLED[int(c["id"])] = kind
+    while len(_CANCELLED) > _CANCELLED_MAX:
+        _CANCELLED.pop(next(iter(_CANCELLED)))
     session.cancelled_why = reasons
 
 
@@ -284,13 +293,13 @@ def annotate_report(session: Any, report: Optional[Dict[str, Any]],
     lines = getattr(session, "memory_cancelled_lines", None) or set()
     reasons = dict(getattr(session, "cancelled_why", None) or {})
     during = memory_kind_since(session, started_at) is not None
-    if not report or (not lines and not reasons and not during):
+    if not report or (not lines and not reasons and not during and not _CANCELLED):
         return None
     kinds = set()
     still = set(lines)
     for entry in report.get("imports") or []:  # imported files synced with this one
         for err in entry.get("errors") or []:
-            reason = reasons.get(int(err["id"])) if err.get("id") is not None else None
+            reason = None if err.get("text") else _CANCELLED.get(int(err.get("id") or 0))
             if reason:
                 kinds.add(reason)
                 err["text"] = _step_text() if reason == ERROR_KIND_STEP_TIMEOUT else _text()
@@ -298,6 +307,8 @@ def annotate_report(session: Any, report: Optional[Dict[str, Any]],
         line = cmd.get("node_line") or cmd.get("line")
         cid = cmd.get("id")
         reason = reasons.get(int(cid)) if cid is not None else None
+        if reason is None and cmd.get("canceled"):  # by another session with this file
+            reason = _CANCELLED.get(int(cid or 0))
         if cmd.get("status") == "failed":
             if reason == ERROR_KIND_STEP_TIMEOUT:
                 _add_message(cmd, _step_text())
