@@ -116,7 +116,9 @@ async def isabelle_diagnostic_messages(file_path: str, severity: Optional[str] =
     severity: 'error' | 'warning' | None (both).
 
     used_sorry is true iff a `sorry` (or `oops`) command of the file was executed — it
-    covers the whole file, also when the last edit re-checked only the end of it. A
+    covers the whole file, also when the last edit re-checked only the end of it. `success`
+    also needs every theory imported from source to be free of errors; `imported_files` lists
+    those with errors, unfinished commands or a `sorry` (severity does not filter it). A
     `sorry` in a comment, or in a proof that was not reached, does not count. Automation
     that emits long warnings (such as `crush_base`) makes the full list long: pass
     severity='error' to read only the errors. """
@@ -152,6 +154,8 @@ async def isabelle_diagnostic_messages(file_path: str, severity: Optional[str] =
         result["error_kind"] = rep["error_kind"]
         if rep.get("error"):
             result["error"] = rep["error"]
+    elif rep.get("error") and not out:  # e.g. a header or an import that cannot be loaded
+        result["error"] = rep["error"]
     if not rep:
         result["note"] = "no report yet — call isabelle_sync first"
     return _j(result)

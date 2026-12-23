@@ -276,23 +276,12 @@ object Document_Utils {
 
     def snap(): Document.Snapshot = session.await_stable_snapshot().switch(node_name)
 
-    def all_settled(snapshot: Document.Snapshot): Boolean = {
-      val version = snapshot.version
-      val state = session.get_state()
-      snapshot.node.commands.forall { command =>
-        scala.util.Try(state.command_status(version, command)).fold(
-          _ => true, // version no longer tracked -> PIDE advanced -> done
-          st => st.maybe_consolidated || st.is_failed || st.is_canceled
-        )
-      }
-    }
-
     var snapshot = snap()
-    var timed_out = false
-    while (!timed_out && !all_settled(snapshot)) {
-      if (System.currentTimeMillis() >= deadline) timed_out = true
-      else { session.output_delay.sleep(); snapshot = snap() }
-    }
+    val timed_out =
+      !File_Sync.await(session, deadline) {
+        snapshot = snap()
+        File_Sync.settled(session.get_state(), snapshot.version, snapshot.node.commands.iterator)
+      }
 
     val version = snapshot.version
     val state = session.get_state()
@@ -498,18 +487,32 @@ object Document_Utils {
    *  `show_states` is off. */
   def goals_at_line_json(
       session: Headless.Session,
+      overlays: Overlay_Registry,
       node_name: Document.Node.Name,
       line: Int
   ): String =
     command_containing_line(session, node_name, line) match {
       case Some((snapshot, line_doc, command, start_offset)) =>
-        val goals_after = last_state_message(snapshot, command).toList
+        // The recorded state, or (states are not recorded: files synced from disk, see
+        // File_Sync, or show_states off) the state asked for now, by an overlay query.
+        // Only of a command that is over: a query on any other would wait for it.
+        def goals(c: Command): Option[String] =
+          last_state_message(snapshot, c) orElse {
+            if (File_Sync.status(session.get_state(), snapshot.version, c) != "ok") None
+            else {
+              val (_, lines, _) =
+                Overlay_Queries.overlay_query(session, overlays, node_name, c,
+                  "isabelle_pool_server_state_query", Nil, Backend_Probes.SUBGOALS_BUDGET_MS)
+              proper_string(lines.mkString("\n"))
+            }
+          }
+        val goals_after = goals(command).toList
         val commands = snapshot.node.command_iterator().toList
         val index = commands.indexWhere { case (c, _) => c == command }
         val previous_command =
           if (index <= 0) None
           else commands.take(index).reverse.collectFirst { case (c, _) if !c.is_ignored => c }
-        val goals_before = previous_command.flatMap(last_state_message(snapshot, _)).toList
+        val goals_before = previous_command.flatMap(goals).toList
         JSON.Format(JSON.Object(
           "found" -> true,
           "command" -> command_info_json(line_doc, command, start_offset),

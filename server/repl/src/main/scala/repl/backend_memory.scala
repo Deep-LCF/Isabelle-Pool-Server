@@ -44,24 +44,29 @@ trait Backend_Memory { this: ReplBackend =>
         (("age_ms=" + (System.currentTimeMillis() - at)) :: lines).mkString("\n")
     }
 
-  /** Cancel every command of the current node that is running now
-   *  (`Session.cancel_exec` on each of its execs; PIDE then marks it failed with an
-   *  interrupt). JSON array of `{line, kind}` (1-based start line) of the commands
-   *  cancelled; `[]` when none runs or no theory is entered. */
+  /** Cancel every running command of the current file, and of the imported files synced with
+   *  it (File_Sync): `REPL.cancel_exec` (REPL.ML) on each of its execs; PIDE then marks it failed
+   *  with an interrupt. JSON array of `{id, line, kind}` (1-based start line) of the commands
+   *  cancelled, with `file` for those of an imported file; `[]` when none runs. */
   def cancel_running_commands(): String =
-    repl_session.with_current_node { (session, node) =>
-      val snapshot = session.snapshot(node)
+    repl_session.with_current_node { (session, current) =>
       val state = session.get_state()
-      val assignment = scala.util.Try(state.the_assignment(snapshot.version)).toOption
-      val running = Backend_Attempts.command_lines(snapshot).filter { case (command, _, _) =>
-        scala.util.Try(state.command_status(snapshot.version, command)).toOption
-          .exists(s => s.is_running && !s.is_failed)
-      }
-      val cancelled = running.flatMap { case (command, start_line, _) =>
-        val execs = assignment.map(_.get(command.id)).getOrElse(Nil)
-        execs.foreach(session.cancel_exec)
-        if (execs.isEmpty) None
-        else Some(JSON.Object("id" -> command.id, "line" -> start_line, "kind" -> command.span.name))
+      val cancelled = repl_session.checked_nodes.flatMap { node =>
+        val snapshot = session.snapshot(node)
+        val assignment = scala.util.Try(state.the_assignment(snapshot.version)).toOption
+        val running = Backend_Attempts.command_lines(snapshot).filter { case (command, _, _) =>
+          scala.util.Try(state.command_status(snapshot.version, command)).toOption
+            .exists(s => s.is_running && !s.is_failed && !s.is_canceled)
+        }
+        running.flatMap { case (command, start_line, _) =>
+          val execs = assignment.map(_.get(command.id)).getOrElse(Nil)
+          execs.foreach(id =>
+            session.protocol_command("REPL.cancel_exec", Document_ID.encode(id)))
+          if (execs.isEmpty) None
+          else Some(
+            JSON.Object("id" -> command.id, "line" -> start_line, "kind" -> command.span.name) ++
+              (if (node == current) JSON.Object.empty else JSON.Object("file" -> node.node)))
+        }
       }
       JSON.Format(cancelled)
     }.getOrElse("[]")
@@ -78,7 +83,7 @@ trait Backend_Memory { this: ReplBackend =>
       val assignment = scala.util.Try(state.the_assignment(snapshot.version)).toOption
       val running = Backend_Attempts.command_lines(snapshot).filter { case (command, _, _) =>
         scala.util.Try(state.command_status(snapshot.version, command)).toOption
-          .exists(s => s.is_running && !s.is_failed)
+          .exists(s => s.is_running && !s.is_failed && !s.is_canceled)
       }
       JSON.Format(running.map { case (command, start_line, _) =>
         val execs = assignment.map(_.get(command.id)).getOrElse(Nil)
@@ -98,11 +103,12 @@ trait Backend_Memory { this: ReplBackend =>
       val assignment = scala.util.Try(state.the_assignment(snapshot.version)).toOption
       val cancelled = Backend_Attempts.command_lines(snapshot).flatMap { case (command, start_line, _) =>
         val running = scala.util.Try(state.command_status(snapshot.version, command)).toOption
-          .exists(s => s.is_running && !s.is_failed)
+          .exists(s => s.is_running && !s.is_failed && !s.is_canceled)
         if (!wanted.contains(command.id) || !running) None
         else {
           val execs = assignment.map(_.get(command.id)).getOrElse(Nil)
-          execs.foreach(session.cancel_exec)
+          execs.foreach(id =>
+            session.protocol_command("REPL.cancel_exec", Document_ID.encode(id)))
           if (execs.isEmpty) None
           else Some(JSON.Object("id" -> command.id, "line" -> start_line, "kind" -> command.span.name))
         }

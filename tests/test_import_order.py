@@ -44,7 +44,7 @@ def test_the_wrapper_imports_in_the_given_order():
     assert " ".join(quoted) in text
 
 
-def test_heap_theories_follow_the_requested_ones(monkeypatch):
+def test_a_session_on_a_heap_sees_only_the_requested_theories(monkeypatch):
     monkeypatch.setattr(
         session_routes,
         "_resolve_heap_for_session",
@@ -58,7 +58,10 @@ def test_heap_theories_follow_the_requested_ones(monkeypatch):
         project=None,
     )
     theories, *_ = session_routes._session_inputs(request, heap_pool=None)
-    assert theories == ["Z.Z", "A.B", "P.Base", "P.Top"]
+    assert theories == ["Z.Z", "A.B"]  # as in a build: P.Base's facts need an import
+    request.theories = None
+    theories, *_ = session_routes._session_inputs(request, heap_pool=None)
+    assert theories == ["P.Base", "P.Top", "A.B"]
 
 
 def test_the_splitter_keeps_the_header_order():

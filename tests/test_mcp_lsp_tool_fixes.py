@@ -374,12 +374,10 @@ def _goals(result, show_states, monkeypatch):
     return asyncio.run(positional.goals_at_line(_FakeGoalSession(result), 3))
 
 
-def test_goals_route_says_when_states_are_not_recorded(monkeypatch):
-    from server.app.api.v1.routes.positional import SHOW_STATES_OFF_ERROR
-
-    out = _goals({"found": True, "goals_before": [], "goals_after": []}, False, monkeypatch)
-    assert out.error == SHOW_STATES_OFF_ERROR and "ISABELLE_SHOW_STATES" in out.error
-    assert out.found is True and out.goals_before == [] and out.goals_after == []
+def test_goals_route_passes_on_what_the_backend_finds_without_recorded_states(monkeypatch):
+    # ISABELLE_SHOW_STATES=false: the backend asks the prover for the states at the line
+    out = _goals({"found": True, "goals_before": ["proof (prove)"], "goals_after": []}, False, monkeypatch)
+    assert out.error is None and out.goals_before == ["proof (prove)"]
 
 
 def test_goals_route_has_no_error_with_states_on(monkeypatch):

@@ -132,7 +132,8 @@ def _attach_still_running(out: Any, file_path: Any) -> Any:
     note = None
     if binding is not None and not getattr(binding, "heap_note_shown", False):
         note = getattr(binding, "heap_note", None)
-    if not running and not note:
+    imported = (getattr(binding, "last_report", None) or {}).get("imports") if binding else None
+    if not running and not note and not imported:
         return out
     try:
         result = json.loads(out)
@@ -143,6 +144,8 @@ def _attach_still_running(out: Any, file_path: Any) -> Any:
     if note:  # the first result after the binding was made: why the open was slow (heap_notes.py)
         result["heap_note"] = note
         binding.heap_note_shown = True
+    if imported:
+        _attach_imported_files(result, imported)
     if not running:
         return dump_json(result)
     limit = getattr(binding, "step_time_limit_s", None)
@@ -175,6 +178,25 @@ def _attach_still_running(out: Any, file_path: Any) -> Any:
         "wait this long until it is changed, and every isabelle_query on the file waits for it."
     )
     return dump_json(result)
+
+
+def _attach_imported_files(result: dict, entries: list) -> None:
+    """MULTI_FILE: the imported files that are not clean: errors, unfinished commands, `sorry`."""
+    shown = []
+    for e in entries:
+        item = {"file": e.get("file"), "status": e.get("status")}
+        if e.get("errors_total"):
+            item["errors_total"] = e["errors_total"]
+            item["errors"] = [{k: v for k, v in x.items() if k != "id"} for x in e.get("errors") or []]
+        for key in ("running", "commands_left", "sorry_lines"):
+            if e.get(key):
+                item[key] = e[key]
+        shown.append(item)
+    result["imported_files"] = shown
+    if any(e.get("commands_left") for e in entries):
+        result["imported_files_note"] = (
+            "Imported files are still being checked. This goes on in the background; the next "
+            "check of the file continues from there.")
 
 
 async def _bound_synced(file_path: str):

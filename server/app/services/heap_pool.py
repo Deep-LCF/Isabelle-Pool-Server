@@ -50,6 +50,7 @@ from server.app.core.input_guards import (
     validate_safe_name,
 )
 from server.app.core.logging import get_logger
+from .heap_sources import hashes, scan_sources, session_files, theory_files
 
 logger = get_logger(__name__)
 
@@ -103,19 +104,6 @@ class HeapRejected(HeapPoolError):
 
 def _project_hash(project: str) -> str:
     return hashlib.sha256(project.encode("utf-8")).hexdigest()[:16]
-
-
-def _sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def _theory_files(project: Path) -> List[Path]:
-    """Top-level .thy files of the project (v1: non-recursive)."""
-    return sorted(project.glob("*.thy"), key=lambda p: p.name)
 
 
 def _default_session_name(project: Path) -> str:
@@ -275,7 +263,7 @@ class HeapPool:
         name = session_name or _default_session_name(project)
         if not _SESSION_NAME_RE.match(name):
             raise HeapPoolError(f"invalid session name: {name!r}")
-        theories = [p.stem for p in _theory_files(project)]
+        theories = [p.stem for p in theory_files(project)]
         if not theories:
             raise HeapPoolError(f"{project}: no .thy files found")
         root_text = (
@@ -294,16 +282,6 @@ class HeapPool:
             h.update(f["path"].encode("utf-8"))
             h.update(f["sha256"].encode("utf-8"))
         return h.hexdigest()
-
-    def _scan_sources(self, project: Path) -> List[Dict[str, Any]]:
-        return [
-            {
-                "path": str(p),
-                "sha256": _sha256_file(p),
-                "mtime": p.stat().st_mtime,
-            }
-            for p in _theory_files(project)
-        ]
 
     async def build(
         self,
@@ -355,7 +333,7 @@ class HeapPool:
             scratch.mkdir(parents=True, exist_ok=True)
             (scratch / "ROOT").write_text(root_text, encoding="utf-8")
 
-        files = self._scan_sources(project_path)
+        files = scan_sources(project_path)
         fingerprint = self._fingerprint(root_text, files)
 
         entry: Dict[str, Any] = {
@@ -392,6 +370,12 @@ class HeapPool:
             ok = False
             log = f"failed to run isabelle build: {e}"
 
+        if ok:
+            now = {f["path"]: f["sha256"] for f in files}
+            own = session_files(name, project_path, files)
+            # a file that changed during the build keeps the hash from before: the heap is stale then
+            entry["theory_files"] = [{**f, "sha256": now.get(f["path"], f["sha256"])} for f in own]
+            entry["fingerprint"] = self._fingerprint(root_text, entry["theory_files"])
         entry["build_log_tail"] = log[-4000:]
         entry["built_at"] = time.time() if ok else None
         entry["status"] = _STATUS_READY if ok else _STATUS_FAILED
@@ -419,7 +403,9 @@ class HeapPool:
             return False
         project_path = Path(entry["project"])
         try:
-            current = self._fingerprint(entry["root_text"], self._scan_sources(project_path))
+            root = project_path / "ROOT"
+            text = root.read_text(encoding="utf-8") if root.is_file() else entry["root_text"]
+            current = self._fingerprint(text, hashes([Path(f["path"]) for f in entry["theory_files"]]))
         except OSError:
             current = "<unreadable>"
         if current != entry["fingerprint"]:

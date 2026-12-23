@@ -39,7 +39,7 @@ from ..common import (  # noqa: F401  (is_not_found re-exported)
     SessionRegistry,
     is_not_found,
 )
-from . import idle_release, import_watch, lease_renewal, stable_hint
+from . import idle_release, import_watch, lease_renewal, multi_file, stable_hint
 from .config import Config
 from .sibling_imports import (  # noqa: F401  (re-exported)
     master_dir_of, resolve_sibling_imports, sibling_imports as _sibling_imports,
@@ -85,6 +85,7 @@ class FileBinding:
     import_files: List[str] = field(default_factory=list)
     import_state: Tuple[Any, ...] = ()
     import_digest: str = ""
+    context: Tuple[Any, ...] = ()  # multi_file.py: the session's image and directories
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -143,10 +144,13 @@ class LspPool(GymClientMixin):
         if text is not None:
             imports, field, session_dirs = await file_context(c, text, canon, heap_session)
             imports = imports or None
-        try:
-            watched = await import_watch.import_files(c, imports or [], canon, session_dirs)
-        except Exception:  # noqa: BLE001  (no watch: the file behaves as before)
-            watched = []
+        if Config.MULTI_FILE:  # the document has the file's real imports, synced from disk
+            watched, imports = [], None
+        else:
+            try:
+                watched = await import_watch.import_files(c, imports or [], canon, session_dirs)
+            except Exception:  # noqa: BLE001  (no watch: the file behaves as before)
+                watched = []
         watched_state = import_watch.state(watched)
         # Acquire (not create): sessions released by other bindings with the
         # same dependency key (task_group + heap / imports, default field)
@@ -178,6 +182,7 @@ class LspPool(GymClientMixin):
             import_files=watched,
             import_state=watched_state,
             import_digest=import_watch.digest(watched_state),
+            context=(field, tuple(session_dirs)),
         )
         if not resp.get("reused", False):  # a new session: it checked its imports from source
             binding.heap_note = stable_hint.unchanged_note(
@@ -277,20 +282,25 @@ class LspPool(GymClientMixin):
         with open(canon, encoding="utf-8") as f:
             text = f.read()
         async with binding.lock:
-            if binding.import_files:
+            if Config.MULTI_FILE:
+                changed = await multi_file.text_changed(self, binding, text)
+            elif binding.import_files:
                 now = import_watch.state(binding.import_files)
                 if now != binding.import_state:
                     await import_watch.refresh(self, binding, now)
-            if text == binding.cached_text and not (binding.last_report or {}).get("timed_out"):
+            if not Config.MULTI_FILE and text == binding.cached_text and not (
+                    binding.last_report or {}).get("timed_out"):
                 return False
+            extra = {"from_disk": True} if Config.MULTI_FILE else {}
             started = time.monotonic()
             c = await self.client()
-            try:
-                result = await c.load_document(
+            def load():
+                return c.load_document(
                     binding.session_id, text, report=True,
                     timeout=Config.LOAD_TIMEOUT, lease_id=binding.lease_id,
-                    master_dir=master_dir_of(canon), keep_on_timeout=True,
-                )
+                    master_dir=master_dir_of(canon), keep_on_timeout=True, **extra)
+            try:
+                result = await load()
             except httpx.HTTPStatusError as e:
                 if not is_not_found(e):
                     raise
@@ -301,11 +311,7 @@ class LspPool(GymClientMixin):
                 binding.session_id = fresh.session_id
                 binding.lease_id = fresh.lease_id
                 binding.cached_text = None
-                result = await c.load_document(
-                    binding.session_id, text, report=True,
-                    timeout=Config.LOAD_TIMEOUT, lease_id=binding.lease_id,
-                    master_dir=master_dir_of(canon), keep_on_timeout=True,
-                )
+                result = await load()
             if result.get("error_kind") == "prover_died":
                 # the session's prover is gone (killed at its memory limit): the server has
                 # discarded the session; the next call reloads the file on a new one (404 ->
@@ -326,7 +332,7 @@ class LspPool(GymClientMixin):
             binding.running_since = {
                 key: binding.running_since.get(key, started) for key in running
             }
-            return True
+            return changed if Config.MULTI_FILE else True
 
     def running_commands(self, binding: FileBinding) -> List[Dict[str, Any]]:
         """The commands the last report shows `running`, if that load timed out:

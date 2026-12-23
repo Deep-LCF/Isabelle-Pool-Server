@@ -242,6 +242,7 @@ trait Backend_Probes { this: ReplBackend =>
           s"Diagnostic timed out after ${wall_budget_ms} ms (still running) — removed; output is partial")
     if (!repl_session.current_thy_begun)
       Repl_Output.add_error("Cannot run probe without beginning theory.")
+    else if (repl_session.query_file(isar_string, wall_budget_ms).map(note_timeout).isDefined) ()
     else if (repl_session.current_thy_ended) {
       repl_session.with_probe_before_end { insert =>
         insert(isar_string).foreach { offset =>

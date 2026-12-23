@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import json
+import os
 import re
 import threading
 import time
@@ -28,6 +29,7 @@ from .internal_models import (
     SmallStepExecuteResult,
 )
 from .report_parsing import interpret_report
+from .session_files import FileSyncMixin
 from .session_reset import reset_for_load
 from .theory_chunks import preview_text
 from .theory_parsing import build_theory_header, parse_theory_header
@@ -35,7 +37,7 @@ from .theory_parsing import build_theory_header, parse_theory_header
 logger = get_logger(__name__)
 
 
-class _Isabelle_Session:
+class _Isabelle_Session(FileSyncMixin):
 
     def __init__(
         self,
@@ -70,6 +72,8 @@ class _Isabelle_Session:
         # Gates the INCREMENTAL sync fast path: a load can diff against the
         # live node only if a previous full-file load established the base.
         self._loaded_text: Optional[str] = None
+        # The file synced from disk with its imports (_sync_file), if that is the document.
+        self._synced_file: Optional[str] = None
         # Directory the entered theory's document comes from (None: unknown).
         self._master_dir: Optional[str] = None
         # Free-form observability label (e.g. the file path a file-synced
@@ -373,6 +377,7 @@ class _Isabelle_Session:
         self._master_dir = None
         self.last_chunk_report = None
         self._loaded_text = None
+        self._synced_file = None
 
     @staticmethod
     def _ends_with_theory_end(text: str) -> bool:
@@ -417,53 +422,6 @@ class _Isabelle_Session:
             report_json, execution_time, start_time)
         return success, error_message, ""
 
-    def _sync_document(self, text: str, timeout: float):
-        """INCREMENTAL fast path of ``load_document`` (Phase B1): the backend
-        diffs ``text`` against the live node and submits ONE PIDE replace edit,
-        so PIDE re-processes only from the first changed command onward
-        (backend ``sync_document``).
-
-        Returns (success, error, output) like ``_step_with_report``, or None
-        when the backend's report carries the ``fallback`` marker
-        (no begun theory / header changed) — the caller then uses the reset
-        path. On success this updates ``last_chunk_report`` and
-        ``_loaded_text``, and INVALIDATES all checkpoints: pre-replace
-        checkpoints reconstruct text from the insert-only chain and are
-        unsound after a replace edit. On budget timeout the backend does NOT
-        discard the replace (no single insert to discard) — the partial state
-        stays for inspection (LSP-style)."""
-        budget_ms = int(max(0.0, timeout) * 1000)
-        probe_state = not self._ends_with_theory_end(text)
-        start_time = time.time()
-        # Backend bounds the work at budget_ms; give the Python call extra grace
-        # so the Python side never times out before the backend returns its report.
-        report_json = self._call_backend(
-            lambda: self.backend.raw.sync_document(text, budget_ms, probe_state),
-            timeout=timeout + Timeouts.COMMAND_DEFAULT,
-        )
-        execution_time = time.time() - start_time
-        try:
-            report = json.loads(report_json) if report_json else {}
-        except (ValueError, TypeError):
-            report = {"timed_out": False, "commands": [],
-                      "error": "unparseable backend report"}
-        if report.get("fallback"):
-            logger.info(
-                "document sync declined by backend, falling back to reset reason=%s",
-                report.get("fallback"),
-            )
-            return None
-        _, success, error_message = self._store_and_interpret_report(
-            report_json, execution_time, start_time)
-        self._loaded_text = text
-        if self.checkpoints:
-            logger.info(
-                "document sync invalidating %s checkpoint(s) (unsound after a replace edit)",
-                len(self.checkpoints),
-            )
-            self.checkpoints.clear()
-        return success, error_message, ""
-
     def _sync_candidate(self, text: str, thy_name: Optional[str],
                         imports: Optional[List[str]], report: bool,
                         master_dir: Optional[str] = None) -> bool:
@@ -487,7 +445,8 @@ class _Isabelle_Session:
                       imports: Optional[List[str]] = None,
                       timeout: float = Timeouts.COMMAND_DEFAULT,
                       report: bool = False, master_dir: Optional[str] = None,
-                      keep_on_timeout: bool = False) -> SmallStepExecuteResult:
+                      keep_on_timeout: bool = False,
+                      from_disk: bool = False) -> SmallStepExecuteResult:
         """Replace the session's whole document with ``text`` (the file-sync primitive).
 
         Two paths. The RESET path (always used for a first load, for
@@ -517,6 +476,10 @@ class _Isabelle_Session:
         budget timeout the reset path still discards the edit to cancel
         runaway commands; the incremental path keeps the replace (no single
         insert to discard) and reports timed_out.
+
+        With ``from_disk=True`` the document is the file ``<master_dir>/<name>.thy`` on disk
+        together with the files it imports (``_sync_file``); ``text`` is only what the client
+        read. A session that synced a file this way keeps doing so for later loads of it.
         """
         self.update_activity()
         self._acquire_request()
@@ -529,7 +492,16 @@ class _Isabelle_Session:
                 )
                 sync_used = False
                 try:
-                    if self._sync_candidate(text, thy_name, imports, report, master_dir):
+                    synced = self._file_to_sync(text, thy_name, imports, report, master_dir, from_disk)
+                    if synced is not None:
+                        if self._synced_file != synced:
+                            reset_for_load(self, timeout)
+                        self.entered_thy = os.path.basename(synced)[:-len(".thy")]
+                        self._master_dir = master_dir
+                        success, error_message, output = self._sync_file(synced, text, timeout)
+                        sync_used = True
+                        execution_time = time.time() - start_time
+                    elif self._sync_candidate(text, thy_name, imports, report, master_dir):
                         sync_result = self._sync_document(text, timeout)
                         if sync_result is not None:
                             success, error_message, output = sync_result

@@ -15,6 +15,8 @@ class Thy_Info(val name: String, status: Option[Thy_Status] = None) {
    *  Draft, except on a heap generated for the file's imports (Edit_Utils.document_qualifier):
    *  there B is `<that session>.B`, already in the heap, and must not be loaded again as Draft.B. */
   var qualifier: String = Sessions.DRAFT
+  /** The node, when it is not the one these names give: a file synced from disk (File_Sync). */
+  var node: Option[Document.Node.Name] = None
   private var current_status: Thy_Status = status.getOrElse(Thy_Status())
   private val saved_states: mutable.Map[EnvStateID, Thy_Status] = mutable.Map.empty
 

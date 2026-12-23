@@ -187,7 +187,8 @@ class MemoryGuard:
             session.memory_cancel_at = now  # before the cancel: a report built meanwhile sees it
             lines = json.loads(str(backend.raw.cancel_running_commands() or "[]"))
             marked = getattr(session, "memory_cancelled_lines", None) or set()
-            session.memory_cancelled_lines = marked | {int(c["line"]) for c in lines}
+            session.memory_cancelled_lines = marked | {
+                int(c["line"]) for c in lines if not c.get("file")}  # an imported file has its own lines
             _remember(session, lines, ERROR_KIND_MEMORY)
         if not cancelled and not lines:
             return None
@@ -287,6 +288,12 @@ def annotate_report(session: Any, report: Optional[Dict[str, Any]],
         return None
     kinds = set()
     still = set(lines)
+    for entry in report.get("imports") or []:  # imported files synced with this one
+        for err in entry.get("errors") or []:
+            reason = reasons.get(int(err["id"])) if err.get("id") is not None else None
+            if reason:
+                kinds.add(reason)
+                err["text"] = _step_text() if reason == ERROR_KIND_STEP_TIMEOUT else _text()
     for cmd in report.get("commands") or []:
         line = cmd.get("node_line") or cmd.get("line")
         cid = cmd.get("id")

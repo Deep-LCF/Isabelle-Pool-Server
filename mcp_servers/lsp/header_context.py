@@ -29,7 +29,7 @@ async def header_fields(
     raw = list(resp.get("imports") or [])
     imports = resolve_sibling_imports(raw, master_dir)
     suggested = resp.get("suggested_field") or None
-    if imports != raw:
+    if any(i.startswith("/") for i in imports):
         # The siblings' own imports decide the image too: a sibling importing
         # "S.T" needs the image of S, or the wrapper loads S's theories from
         # source on the default image (minutes to hours). Only the field choice
@@ -77,11 +77,21 @@ async def file_context(
     imports, suggested = await header_fields(client, text, master_dir_of(file_path))
     if heap_session:  # a heap-pool session has its own image and directories
         return imports, field_for(suggested), ()
-    field, dirs = project_context(imports, file_path) if Config.PROJECT_SESSIONS else (None, ())
+    # what the files imported by path import in turn: their sessions decide the image as well
+    try:
+        deeper = list(dict.fromkeys(await _sibling_imports(client, imports, set())))
+    except Exception:  # noqa: BLE001  (a hint; the file's own imports stand)
+        deeper = []
+    field, dirs = None, ()
+    if Config.PROJECT_SESSIONS:
+        for at in [file_path] + [i + ".thy" for i in imports if i.startswith("/")]:
+            field, dirs = project_context(imports + deeper, at)
+            if field is not None:
+                break
     field = field_for(suggested) if field is None else field
     if Config.SELECT_FIELD and imports:
         try:
-            field = await client.select_field(imports, field, list(dirs)) or field
+            field = await client.select_field(imports + deeper, field, list(dirs)) or field
         except Exception as e:  # an older server without the endpoint: keep the field
             logger.debug("select_field unavailable: %s", e)
     return imports, field, dirs

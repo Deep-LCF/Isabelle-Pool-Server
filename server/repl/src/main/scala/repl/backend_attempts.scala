@@ -242,7 +242,7 @@ final class Attempt_Run(
       val state = session.get_state()
       before.map { case (command, start_line, _) =>
         val status = scala.util.Try(state.command_status(snap.version, command)).toOption match {
-          case Some(s) if s.is_failed          => "failed"
+          case Some(s) if s.is_failed || s.is_canceled => "failed"
           case Some(s) if s.maybe_consolidated => "ok"
           case Some(s) if s.is_running         => "running"
           case Some(_)                         => "unprocessed"

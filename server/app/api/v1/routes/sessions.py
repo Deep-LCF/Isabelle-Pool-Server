@@ -64,8 +64,9 @@ def _session_inputs(request, heap_pool):
         heap_theories, field, session_dirs, dependency_extra = _resolve_heap_for_session(
             heap_pool, task_group, request.heap_session, request.project
         )
-        # order kept: the later import wins a shared short name (D15)
-        theories = list(dict.fromkeys((theories or []) + heap_theories))
+        # exactly the file's own imports, as in a build: a fact of a heap theory that the file does
+        # not import must be undefined here too. Without imports: all theories of the heap.
+        theories = theories or heap_theories
     extra_dirs = getattr(request, "session_dirs", None)
     if extra_dirs:
         for d in extra_dirs:

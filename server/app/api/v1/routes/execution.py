@@ -29,12 +29,12 @@ from ..schemas.API_models import (
     CommandRequest,
     CommandResponse,
     CommandStatus,
-    DocumentLoadRequest,
     DocumentLoadResponse,
     EnterTheoryRequest,
     ParseTheoryHeaderRequest,
     ParseTheoryHeaderResponse,
 )
+from ..schemas.document_files import DocumentFileLoadRequest
 from ..serializers import parse_command_range, preview
 
 router = APIRouter(tags=["execution"])
@@ -143,7 +143,7 @@ async def verify_chunk(
 
 @router.put("/api/v1/sessions/{session_id}/document", response_model=DocumentLoadResponse)
 async def load_document(
-    request: DocumentLoadRequest,
+    request: DocumentFileLoadRequest,
     session: LeasedSession,
     session_manager: SessionManagerDep,
 ):
@@ -169,6 +169,7 @@ async def load_document(
             request.report,
             **({"master_dir": request.master_dir} if request.master_dir else {}),
             **({"keep_on_timeout": True} if request.keep_on_timeout else {}),
+            **({"from_disk": True} if request.from_disk else {}),
         ),
         session,
         session_manager,
