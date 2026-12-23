@@ -34,6 +34,12 @@ def resolve_sibling_imports(imports: List[str], master_dir: Optional[str]) -> Li
             and _SERVER_IMPORT.fullmatch(path)
         ):
             out.append(path)
+        elif (  # a relative path (../dev/A) is relative to the importing file as well
+            "/" in name and name[0] not in "/~$"
+            and os.path.isfile(path + ".thy")
+            and _SERVER_IMPORT.fullmatch(os.path.normpath(path))
+        ):
+            out.append(os.path.normpath(path))
         else:
             out.append(name)
     return out

@@ -30,6 +30,12 @@ class Config:
     # theories get names unique to their session (scratch_names.py). Set both together.
     SHARED_PROVER: bool = env_bool(_P, "SHARED_PROVER", False)
 
+    # A file and all the theories it imports from source are one document synced from disk
+    # (File_Sync, file_sync.scala): an edit of any of them checks again only what it affects,
+    # and results cover the imported files. Off: imports are loaded when a file is opened, and
+    # a change of one reopens the file on a new session (import_watch.py).
+    MULTI_FILE: bool = env_bool(_P, "MULTI_FILE", False)
+
     # httpx timeout for the underlying client. Longer than every wait the server does inside a
     # request (its session start budget, ISABELLE_SESSION_CREATE_TIMEOUT, is 600 s), so the
     # server's own answer (e.g. session_start_timeout) arrives instead of a client timeout; heap

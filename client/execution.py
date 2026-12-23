@@ -110,6 +110,7 @@ class ExecutionMixin(ClientBase):
         lease_id: str | None = None,
         master_dir: str | None = None,
         keep_on_timeout: bool = False,
+        from_disk: bool = False,
     ) -> dict[str, Any]:
         """Replace the session's whole document with ``text`` (file-sync primitive).
 
@@ -128,6 +129,10 @@ class ExecutionMixin(ClientBase):
         text comes from: the server resolves the text's bare-name imports against
         it, as ``isabelle build`` does (the server must see the same disk).
 
+        ``from_disk`` (with ``report`` and ``master_dir``): the server reads the file and every
+        theory it imports from disk into one document and checks only what changed in any
+        of them; the report then covers the imported files too (``imports``).
+
         Returns ``{success, theory, output, error, execution_time, report}``.
         """
         budget = timeout if timeout is not None else self.timeout
@@ -137,6 +142,8 @@ class ExecutionMixin(ClientBase):
             body["master_dir"] = master_dir
         if keep_on_timeout:
             body["keep_on_timeout"] = True
+        if from_disk:
+            body["from_disk"] = True
         response = await self._request(
             "PUT",
             f"{BASE_URL}/{session_id}/document",

@@ -133,3 +133,9 @@ class SessionsMixin(ClientBase):
     ) -> dict[str, Any]:
         """Per-session stats (command counts, etc.)."""
         return await self._get_json(f"{BASE_URL}/{session_id}/stats", lease_id=lease_id)
+
+    async def heap_changes(
+        self, session_id: str, *, lease_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Files of the session's heap edited since its prover started: ``{changed, rebuilt}``."""
+        return await self._get_json(f"{BASE_URL}/{session_id}/heap_changes", lease_id=lease_id)

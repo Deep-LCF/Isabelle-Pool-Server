@@ -269,3 +269,27 @@ val _ =
         val max_proofs = the_default 1 (Int.fromString (nth args 2));
         val provers = (case drop 3 args of [] => "" | p :: _ => p);
       in List.app writeln_result (Repl.sledgehammer_fill timeout_s i max_proofs provers st) end);
+
+(* Cancel a command's execution and report when it has ended. "Document.cancel_exec" alone
+   can leave a stopped command "running" for ever: the scheduler interrupts a cancelled group
+   again and again until its threads are gone, and a second interrupt can hit Command.eval_state
+   before it has reported Markup.canceled. So wait until nothing of the execution runs any
+   more, then report it. *)
+val _ =
+  Protocol_Command.define "REPL.cancel_exec"
+    (fn [arg] =>
+      let
+        val exec_id = Document_ID.parse arg;
+        val active = not (null (Execution.snapshot [exec_id]));
+        val _ = Execution.cancel exec_id;
+        fun report () =
+         (Execution.join [exec_id];
+          Position.setmp_thread_data (Position.id_only (Document_ID.print exec_id))
+            (fn () => Output.status [YXML.output_markup_only Markup.canceled]) ());
+      in
+        if active then
+          ignore ((singleton o Future.forks)
+            {name = "REPL.cancel_exec", group = SOME (Future.new_group NONE), deps = [],
+              pri = 0, interrupts = false} report)
+        else ()
+      end);

@@ -35,14 +35,18 @@ _QUALIFIED_RE = re.compile(r'^"?([A-Za-z0-9_+\-]+)\.[A-Za-z0-9_\'.]+"?$')
 
 def find_project_root(path: str) -> Optional[str]:
     """The nearest ancestor directory of `path` that is the root of a git repository (holds a
-    `.git` directory or file), or None."""
+    `.git` directory or file); without a repository the outermost ancestor directory that holds a
+    ROOT file, or None."""
     d = os.path.dirname(os.path.abspath(path))
+    outermost = None
     while True:
         if os.path.exists(os.path.join(d, ".git")):
             return d
+        if os.path.isfile(os.path.join(d, "ROOT")):
+            outermost = d
         parent = os.path.dirname(d)
         if parent == d:
-            return None
+            return outermost
         d = parent
 
 
@@ -56,6 +60,19 @@ def project_session_dirs(root: str) -> List[str]:
             if len(found) >= _MAX_DIRS:
                 break
     return sorted(found)
+
+
+def without_duplicates(dirs: List[str]) -> List[str]:
+    """`dirs` without those whose ROOT defines a session that an earlier one defines already
+    (Isabelle refuses a session defined twice; the outer directory comes first)."""
+    names: set = set()
+    kept: List[str] = []
+    for d in sorted(dirs, key=lambda d: (d.count(os.sep), d)):
+        own = set(session_parents([d]))
+        if not own & names:
+            names |= own
+            kept.append(d)
+    return kept
 
 
 def session_parents(dirs: List[str]) -> Dict[str, str]:
@@ -134,7 +151,7 @@ def project_context(imports: List[str], file_path: str) -> Tuple[Optional[str], 
             project_sessions.append(m.group(1))
     if not project_sessions:
         return None, ()
-    dirs = project_session_dirs(root)
+    dirs = without_duplicates(project_session_dirs(root))
     parents = session_parents(dirs)
     for s in project_sessions:
         field = outside_ancestor(s, parents)

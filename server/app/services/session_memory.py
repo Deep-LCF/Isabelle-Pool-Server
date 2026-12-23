@@ -29,6 +29,7 @@ from typing import Any, Callable, Dict, Mapping, Optional
 
 from server.app.core.config import Memory, Repl, Timeouts
 from server.app.core.logging import get_logger
+from server.app.services import heap_changes
 from server.app.services.internal_models import SessionStatus
 from server.app.services.memory_monitor import proc_matches, read_starttime
 from server.app.services.session import _Isabelle_Session
@@ -299,6 +300,7 @@ class MemoryAwareSession(
         # the task group whose prover this session shares (ISABELLE_SHARED_PROVER_PER_GROUP)
         self.shared_group: Optional[str] = kwargs.pop("shared_group", None)
         super().__init__(*args, **kwargs)
+        self.heap_baseline = heap_changes.take_start(str(self.session_id))
         self._init_memory()
         _OPEN_SESSIONS.add(self)
 

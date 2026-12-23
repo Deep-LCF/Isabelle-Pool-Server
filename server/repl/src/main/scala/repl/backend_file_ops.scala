@@ -123,6 +123,29 @@ trait Backend_File_Ops { this: ReplBackend =>
     }
   }
 
+  /** MULTI-FILE sync (File_Sync): the theory file `path` and every theory it imports from
+   *  source are read from disk into one document; only what their changes affect is checked
+   *  again. Returns the report of sync_document (absolute lines, nothing discarded on
+   *  timeout) with `imports` / `imports_total` for the imported files; `success` covers
+   *  them. A bad header or import gives a failed report with its `error`. */
+  def sync_file(path: String, wall_budget_ms: Long, probe_state: Boolean): String = {
+    Repl_Output.reset()
+    Exn.capture { repl_session.sync_file(path, wall_budget_ms) } match {
+      case Exn.Exn(ERROR(msg)) => Json_Reports.failed_chunk_report(Protocol_Message.clean_output(msg))
+      case res =>
+        val report = Exn.release(res)
+        val proof_open =
+          probe_state && !report.timed_out && report.success &&
+            !repl_session.current_thy_ended && in_proof()
+        val pending_qed = proof_open && open_subgoals().isEmpty
+        JSON.Format(
+          report.fields
+            + ("proof_open" -> proof_open)
+            + ("pending_qed" -> pending_qed)
+            + ("line_semantics" -> "absolute"))
+    }
+  }
+
   /** Read-only jEdit-style query: the command containing `line` (1-based) of the
    *  current node, as JSON {found, kind, source, range}. Snapshot-based — no edits,
    *  no ML probes — so it is safe at ANY document position, including past a trailing

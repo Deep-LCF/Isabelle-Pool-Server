@@ -328,6 +328,36 @@ overlay path's sledgehammer parity became `sledgehammer_at`, and since 2026-09-3
 machinery backs every state query (1.14); the generic one-registration diagnostic
 dispatcher proven in that spike remains a possible upgrade for `diagnostic`.
 
+### 1.13b Multi-file sessions: the rejected live sync, added as an option (2026-12-23)
+
+**Changed premise:** 1.13 assumed that agents edit one entry file and that their imports are fixed.
+In a 12 h program-verification run, agents wrote up to 18 theories that import each other and kept
+editing them, also the ones at the bottom. A heap does not fit theories that change that often, and
+reopening a file on a new session after each edit checks all of its imports from source again.
+
+**Chosen (`ISABELLE_MCP_LSP_MULTI_FILE`, default off):** the open file and every theory it imports
+from source are nodes of ONE PIDE document, with their real headers and the text on disk
+(`file_sync.scala`, `Headless.Resources.load_theories`). Before every check the server compares all
+of them with the disk and sends PIDE the differences, so PIDE decides what is checked again. The
+report covers all of them: `success` is false while an imported file has an error or is not finished.
+Theories of the session image stay static, so heaps (1.13) remain the way to import finished work.
+
+- The limits stay: the memory guard cancels in all files; the step time limit applies to the open
+  file, a long step of an imported file is reported as `running` with its file and line.
+- `isabelle_query` on a finished file runs in a separate theory that imports it, so the theories
+  that import the file are not checked again.
+- A cancelled command is reported when its threads have ended (`REPL.cancel_exec`, REPL.ML).
+  `Document.cancel_exec` alone can leave it "running" for ever: the scheduler repeats the interrupt,
+  which can hit `Command.eval_state` before it reports `Markup.canceled`. This held in the
+  single-file mode too.
+- An edit of a theory in the heap has no effect on a running session (Isabelle does not say so). Every
+  check compares the sources of the heap, all layers, with the digests in its build databases
+  (`heap_changes.py`); the result names the changed files (`heap_outdated`). After a rebuild the next
+  check continues on a new session. With one prover per group, a rebuilt image gets a new prover; the
+  old one stops when its last file is gone. This holds in the single-file mode too.
+- **Given up:** checkpoints do not survive a sync (as in the text sync), and a session holds all
+  files in memory (17 GB for the 18 theories above).
+
 ### 1.14 State queries as PIDE overlay queries — not probe edits (2026-09-30)
 
 **Old:** every read-only state question (open subgoals, in-proof, local/global facts,

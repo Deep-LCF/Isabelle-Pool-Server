@@ -29,7 +29,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
   private var current_field: String = field
 
   private var session_data: Session_Data =
-    session_manager.get_new_session(initial_thys, field, session_dirs)
+    session_manager.get_new_session(initial_thys, field, session_dirs, this)
   private var current_thy_info: Option[Thy_Info] = None
 
   private var initial_theories: List[String] = initial_thys
@@ -78,7 +78,8 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
     val thy_info = current_thy_info.getOrElse(
       error("Cannot retrieve current node name if there is no current theory.")
     )
-    Document_Utils.thy_node_name(thy_info.name, thy_info.master_dir, thy_info.qualifier)
+    thy_info.node.getOrElse(
+      Document_Utils.thy_node_name(thy_info.name, thy_info.master_dir, thy_info.qualifier))
   }
 
   private def update_session_with_edits(
@@ -186,6 +187,38 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
     set_current_required(true)
   }
 
+  /* Multi-file mode (File_Sync): this Repl_Session shows one file of a set of files that are
+     all synced from disk. Its node is not in `session_thys`: the text belongs to File_Sync,
+     not to the insertion/rollback bookkeeping. */
+
+  private var file_sync: Option[File_Sync] = None
+
+  /** Sync the theory file `path` and everything it imports from disk; report on all of it. */
+  def sync_file(path: String, wall_budget_ms: Long): Chunk_Report = {
+    val files = file_sync.getOrElse {
+      val f = new File_Sync(session)
+      file_sync = Some(f)
+      f
+    }
+    current_thy_info = None  // stays so when a header is bad: no answers from the old text
+    val node = files.update(Path.explode(path))
+    val thy_info = new Thy_Info(node.theory_base_name)
+    thy_info.node = Some(node)
+    thy_info.master_dir = node.master_dir
+    thy_info.reset_to_fresh_base(Document_Utils.node_source(session, node))
+    thy_info.set_header_processed(true)
+    current_thy_info = Some(thy_info)
+    files.report(wall_budget_ms)
+  }
+
+  /** The nodes whose commands run on behalf of this session (memory guard). */
+  def checked_nodes: List[Document.Node.Name] =
+    file_sync.map(_.nodes).filter(_.nonEmpty).getOrElse(current_thy_info.map(_ => current_thy_node_name).toList)
+
+  /** File_Sync.query on the synced file; None when the command must be inserted instead. */
+  def query_file(text: String, budget_ms: Long): Option[Boolean] =
+    file_sync.flatMap(_.query(text, budget_ms))
+
   /* Shared prover (Session_Manager.shared): the session and its document belong to every
      backend of the task group; this Repl_Session owns only the nodes it entered. */
 
@@ -221,6 +254,14 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
    *  other backends' nodes are untouched. Safe to call twice and on a dead session. */
   def release_shared(): Unit = {
     overlays.clear()
+    file_sync.foreach { files =>
+      try files.release()
+      catch {
+        case exn: Throwable if !Exn.is_interrupt(exn) =>
+          Output.warning(s"Releasing files of a shared session: ${Exn.message(exn)}")
+      }
+    }
+    file_sync = None
     val names = session_thys.values.toList.map(t =>
       Document_Utils.thy_node_name(t.name, t.master_dir, t.qualifier)).distinct
     try {
@@ -305,7 +346,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
 
   def goals_at_line(line: Int): String =
     current_thy_info match {
-      case Some(_) => Document_Utils.goals_at_line_json(session, current_thy_node_name, line)
+      case Some(_) => Document_Utils.goals_at_line_json(session, overlays, current_thy_node_name, line)
       case None    => Json_Reports.line_query_not_found("no theory entered")
     }
 
@@ -590,7 +631,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
     }
 
   def reset_with_cache(): Unit = {
-    val new_session_data = session_manager.get_new_session(initial_theories, current_field, session_dirs)
+    val new_session_data = session_manager.get_new_session(initial_theories, current_field, session_dirs, this)
     
     session_thys = Map.empty
     current_thy_info = None
